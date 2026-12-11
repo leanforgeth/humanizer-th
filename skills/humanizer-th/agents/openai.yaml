@@ -1,4 +1,4 @@
 interface:
   display_name: "Humanizer-th"
-  short_description: "ขัดเกลาข้อความภาษาไทยลดกลิ่น AI และสำนวนแปล โดยคงสาระและเสียงผู้เขียน"
-  default_prompt: "ใช้ $humanizer-th เพื่อขัดเกลาข้อความภาษาไทยต่อไปนี้ให้เป็นธรรมชาติ โดยคงข้อเท็จจริง ตัวเลข เงื่อนไข ระดับความไม่แน่นอน และโทนเดิมของผู้เขียน"
+  short_description: "Polish Thai text to remove AI tells and translationese while keeping facts and voice"
+  default_prompt: "Use $humanizer-th to polish the following Thai text so it reads naturally while preserving all facts, numbers, conditions, uncertainty markers, and the author's original tone."
