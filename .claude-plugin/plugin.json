@@ -1,0 +1,11 @@
+{
+  "name": "humanizer-th",
+  "version": "1.0.0",
+  "description": "Edit existing Thai text across registers to remove AI-writing tells, English-to-Thai translationese, and empty padding while preserving facts, uncertainty, and author voice.",
+  "author": {
+    "name": "LeanForgeTH",
+    "url": "https://github.com/leanforgeth"
+  },
+  "repository": "https://github.com/leanforgeth/humanizer-th",
+  "license": "MIT"
+}
