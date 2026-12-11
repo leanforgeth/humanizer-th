@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2
+
+Global English release for `skills.sh` and international AI agent discovery.
+
+- Translated `skills/humanizer-th/SKILL.md` and `skills/humanizer-th/agents/openai.yaml` into English while keeping essential Thai linguistic examples, register markers, and spoken-script (`เอ็ด`) rules intact.
+- Included the English root `README.md` with Thai documentation preserved at `README.th.md` (merged in PR #3).
+- Bumped synchronized package and plugin manifests (`SKILL.md`, `package.json`, `.claude-plugin/*`, `.cursor-plugin/*`) to `1.0.2`.
+
 ## 1.0.1
 
 ใช้ `humanizer-th` ขัดเกลาสำนวนภาษาไทยในเอกสารและไฟล์คำสั่งของคลังเองทั้งชุด
