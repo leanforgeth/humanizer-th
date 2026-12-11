@@ -1,134 +1,136 @@
 # Humanizer-th
 
-สกิลสำหรับ AI Agent เพื่อขัดเกลาข้อความภาษาไทยที่มีอยู่แล้วให้ชัดเจนและเป็นธรรมชาติ ลดกลิ่น AI สำนวนแปลทับโครงสร้างอังกฤษ และคำฟุ่มเฟือย โดยคงข้อเท็จจริง ตัวเลข เงื่อนไข ระดับความไม่แน่นอน และเสียงผู้เขียนเดิมไว้ครบ
+**Language:** English | [ภาษาไทย](README.th.md)
 
-สกิลนี้เป็นชุดคำสั่งเชิงบรรณาธิการ ไม่ใช่โปรแกรมตรวจจับ AI พิสูจน์ผู้เขียนไม่ได้ และไม่รับประกันการผ่าน AI detector
+An Agent Skill for polishing existing Thai text to read clearly and naturally by removing AI-writing tells, English-to-Thai translationese, and empty padding—while preserving facts, numbers, conditions, uncertainty markers, and the author's original voice.
 
-## ติดตั้งผ่าน npx (แนะนำ)
+This skill is an editorial instruction set, not an AI detector. It cannot prove authorship and does not guarantee passing AI-detection tools.
 
-### วิธีที่ 1: ติดตั้งผ่าน `npx skills` (`skills.sh`)
+## Install via `npx` (Recommended)
 
-ติดตั้งระดับผู้ใช้ (`-g`) สำหรับ Codex, Claude Code และ Antigravity:
+### Option 1: Install via `npx skills` (`skills.sh`)
+
+Install globally (`-g`) for Codex, Claude Code, and Antigravity:
 
 ```sh
 npx skills add leanforgeth/humanizer-th -g -a codex claude-code antigravity -y
 ```
 
-หรือติดตั้งเฉพาะโปรเจกต์ปัจจุบัน (ตัด `-g` ออก):
+Or install for the current project only (omit `-g`):
 
 ```sh
 npx skills add https://github.com/leanforgeth/humanizer-th --skill humanizer-th
 ```
 
-### วิธีที่ 2: ติดตั้งตรงผ่าน `npx github:` (Zero-dependency CLI)
+### Option 2: Direct Install via `npx github:` (Zero-Dependency CLI)
 
 ```sh
-# ติดตั้งเฉพาะโปรเจกต์ปัจจุบัน (ค่าเริ่มต้น)
+# Install for the current project (default)
 npx github:leanforgeth/humanizer-th
 
-# ติดตั้งระดับผู้ใช้สำหรับหลาย agent
+# Install globally for multiple agents
 npx github:leanforgeth/humanizer-th --global --agent codex claude-code antigravity
 
-# ดูตัวอย่างเส้นทางโดยยังไม่เขียนไฟล์
+# Preview target paths without writing files
 npx github:leanforgeth/humanizer-th --global --dry-run
 ```
 
-### วิธีที่ 3: แพ็กเกจสำหรับ Gemini Skills (`.zip`)
+### Option 3: Gemini Skills Package (`.zip`)
 
-สร้างไฟล์ `.zip` ที่มี `SKILL.md` และ `references/*.md` อยู่ชั้นนอกสุดของไฟล์ สำหรับอัปโหลดใน `gemini.google.com` → **Customize (การปรับแต่ง)** → **Skills (ทักษะ)**:
+Build a clean `.zip` archive with `SKILL.md` and `references/*.md` at the archive root for uploading in `gemini.google.com` → **Customize** → **Skills**:
 
 ```sh
 python3 scripts/export_gemini_skill.py
-# ได้ไฟล์ dist/humanizer-th-gemini-skill.zip
+# Outputs dist/humanizer-th-gemini-skill.zip
 ```
 
-### วิธีที่ 4: Claude Code / Cursor Plugin
+### Option 4: Claude Code / Cursor Plugin
 
-คลังนี้มี `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json` และ `.cursor-plugin/plugin.json` ที่ชี้ไปยังโฟลเดอร์ `skills/humanizer-th/` โดยตรง ใน Claude Code ติดตั้งได้ด้วยคำสั่ง:
+This repository provides `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, and `.cursor-plugin/plugin.json` pointing directly to `skills/humanizer-th/`. In Claude Code, install with:
 
 ```text
 /plugin install humanizer-th --marketplace leanforgeth/humanizer-th
 ```
 
-## วิธีใช้งาน
+## Usage
 
-- **ขัดเกลาข้อความที่วางในแชต (ค่าเริ่มต้นคืนเฉพาะฉบับสุดท้าย):**
+- **Polish text pasted in chat (returns final revision only by default):**
   ```text
-  ใช้ humanizer-th ขัดเกลาข้อความนี้ โดยคงโทนบันทึกอัปเดตสำหรับนักพัฒนา:
-  [วางข้อความ]
+  Use humanizer-th to polish this Thai text while keeping a developer release-note tone:
+  [paste text]
   ```
-- **ขัดเกลาโดยเทียบตัวอย่างเสียงผู้เขียน:** แนบตัวอย่างงานเขียนเดิมพร้อมระบุว่าเป็นตัวอย่างเสียง สกิลจะยืมเฉพาะจังหวะ สรรพนาม และคำลงท้ายโดยไม่นำข้อเท็จจริงจากตัวอย่างมาปน
-- **แก้ไขไฟล์ Markdown:** ระบุชื่อไฟล์ให้ชัด สกิลจะแก้เฉพาะเนื้อความภาษาไทยและคง YAML frontmatter, โค้ด, ลิงก์, หัวข้อ, โครงสร้างตาราง, ลำดับขั้นตอน และ HTML ID
-- **ตรวจทานโดยไม่แก้ไฟล์:** ระบุว่า `ตรวจทานและเสนอจุดแก้เท่านั้น ไม่ต้องเขียนทับไฟล์`
+- **Match an author voice sample:** Attach an existing writing sample labeled as a voice reference. The skill borrows cadence, pronouns, and sentence-ending particles only, without mixing facts from the sample into the target text.
+- **Edit a Markdown file:** Name the target file explicitly. The skill edits Thai prose only and preserves YAML frontmatter, fenced/inline code, links, headings, table structure, numbered steps, and HTML IDs.
+- **Review without editing files:** Specify `Review and suggest edits only; do not overwrite the file`.
 
-## ตัวอย่างก่อนแก้ หลังแก้ และขอบเขตที่คงไว้
+## Before / After Examples and Preserved Boundaries
 
-ทุกตัวอย่างใช้เฉพาะข้อเท็จจริงจากข้อความต้นฉบับ ไม่เติมข้อมูลเพิ่มเอง
+Every example uses only facts from the source text without adding external information.
 
-**บันทึกอัปเดตสายเทค (ลดสำนวนแปลและวงเล็บซ้ำ คงเงื่อนไขและสถานะงาน):**
-> **ก่อนแก้:** ในยุคดิจิทัลที่เปลี่ยนแปลงอย่างรวดเร็ว ทีมได้ทำการอัปเกรดส่วนต่อประสานโปรแกรมประยุกต์ (API) รุ่นนี้เพิ่มส่งออก Parquet ค้นหา Regex และตั้งเวลาล้างแคช สำหรับไฟล์ตั้งแต่ 10 MB ขึ้นไป (`>= 10 MB`) ใช้โหมดสตรีม ส่วนโหมดออฟไลน์มีแผนปล่อยใน v2.4 และยังอยู่ระหว่างทดสอบ
+**Developer release note (cuts translationese and duplicate expansion while preserving conditions and status):**
+> **Before:** ในยุคดิจิทัลที่เปลี่ยนแปลงอย่างรวดเร็ว ทีมได้ทำการอัปเกรดส่วนต่อประสานโปรแกรมประยุกต์ (API) รุ่นนี้เพิ่มส่งออก Parquet ค้นหา Regex และตั้งเวลาล้างแคช สำหรับไฟล์ตั้งแต่ 10 MB ขึ้นไป (`>= 10 MB`) ใช้โหมดสตรีม ส่วนโหมดออฟไลน์มีแผนปล่อยใน v2.4 และยังอยู่ระหว่างทดสอบ
 >
-> **หลังแก้:** ทีมอัปเกรด API รุ่นนี้ให้ส่งออก Parquet ค้นหาด้วย Regex และตั้งเวลาล้างแคชได้ ไฟล์ขนาดตั้งแต่ 10 MB ขึ้นไป (`>= 10 MB`) ใช้โหมดสตรีม ส่วนโหมดออฟไลน์มีแผนปล่อยใน v2.4 และยังอยู่ระหว่างทดสอบ
+> **After:** ทีมอัปเกรด API รุ่นนี้ให้ส่งออก Parquet ค้นหาด้วย Regex และตั้งเวลาล้างแคชได้ ไฟล์ขนาดตั้งแต่ 10 MB ขึ้นไป (`>= 10 MB`) ใช้โหมดสตรีม ส่วนโหมดออฟไลน์มีแผนปล่อยใน v2.4 และยังอยู่ระหว่างทดสอบ
 
-**รายงานเหตุขัดข้อง (คงความไม่แน่นอนและคำขออภัยลูกค้า):**
-> **ก่อนแก้:** ปัญหาดังกล่าวถูกแจ้งเข้ามาจากผู้ใช้หลายรายและถูกสันนิษฐานว่าอาจเกิดจาก memory leak แต่ยังไม่ยืนยันสาเหตุ ขออภัยในความไม่สะดวกด้วยนะครับ ทีมกำลังตรวจสอบอยู่ครับ
+**Incident update (preserves uncertainty markers and customer-facing apology):**
+> **Before:** ปัญหาดังกล่าวถูกแจ้งเข้ามาจากผู้ใช้หลายรายและถูกสันนิษฐานว่าอาจเกิดจาก memory leak แต่ยังไม่ยืนยันสาเหตุ ขออภัยในความไม่สะดวกด้วยนะครับ ทีมกำลังตรวจสอบอยู่ครับ
 >
-> **หลังแก้:** ผู้ใช้หลายรายแจ้งปัญหานี้เข้ามา เบื้องต้นสันนิษฐานว่าอาจเกิดจาก memory leak แต่ยังไม่ยืนยันสาเหตุ ขออภัยในความไม่สะดวกด้วยนะครับ ทีมกำลังตรวจสอบอยู่ครับ
+> **After:** ผู้ใช้หลายรายแจ้งปัญหานี้เข้ามา เบื้องต้นสันนิษฐานว่าอาจเกิดจาก memory leak แต่ยังไม่ยืนยันสาเหตุ ขออภัยในความไม่สะดวกด้วยนะครับ ทีมกำลังตรวจสอบอยู่ครับ
 
-**สคริปต์พากย์เสียง (แก้กฎอ่าน `เอ็ด` คง `ร้อยเดียว` และ `คนเดียว`):**
-> **ก่อนแก้:** คลิปนี้สรุปทั้งหมดแปดสิบเดียวข้อ เหลือเวลาแค่ร้อยเดียวแต่ทำคนเดียวก็เสร็จได้
+**Spoken voiceover script (fixes `เอ็ด` reading rule while keeping `ร้อยเดียว` and `คนเดียว`):**
+> **Before:** คลิปนี้สรุปทั้งหมดแปดสิบเดียวข้อ เหลือเวลาแค่ร้อยเดียวแต่ทำคนเดียวก็เสร็จได้
 >
-> **หลังแก้:** คลิปนี้สรุปทั้งหมดแปดสิบเอ็ดข้อ เหลือเวลาแค่ร้อยเดียวแต่ทำคนเดียวก็เสร็จได้
+> **After:** คลิปนี้สรุปทั้งหมดแปดสิบเอ็ดข้อ เหลือเวลาแค่ร้อยเดียวแต่ทำคนเดียวก็เสร็จได้
 
-## ภาพรวม 6 กลุ่มรูปแบบภาษาไทย (24 ข้อ)
+## Overview of the 6 Thai Pattern Categories (24 Patterns)
 
-รายละเอียดทั้งหมดพร้อมระดับหลักฐานและตัวอย่าง `ก่อนแก้ / หลังแก้ / คงไว้` อยู่ที่ [thai-patterns.md](skills/humanizer-th/references/thai-patterns.md) และคู่มือทะเบียนภาษาอยู่ที่ [registers-and-voice.md](skills/humanizer-th/references/registers-and-voice.md)
+Full details with evidence tiers and `Before / After / Keep` examples are documented in [thai-patterns.md](skills/humanizer-th/references/thai-patterns.md) (in Thai), and register calibration guidelines are in [registers-and-voice.md](skills/humanizer-th/references/registers-and-voice.md) (in Thai).
 
-| กลุ่ม | หัวข้อหลัก | ขอบเขตข้อใน `thai-patterns.md` |
+| Group | Focus Area | Pattern Range in `thai-patterns.md` |
 |---|---|---|
-| **A** | ปูเรื่องแทนสาระ (เทียบหลอก ประโยคสั้นเร้าอารมณ์ คำคมกลวง เกริ่นนำ/คู่ขัดแย้งสมมติ) | ข้อ 1–4 |
-| **B** | จังหวะและโครงสร้างสูตรสำเร็จ (ยัดสามอย่าง ขึ้นต้นซ้ำ ขยายความไม่แน่ใจซ้อน) | ข้อ 5–7 |
-| **C** | ยกหางและอ้างลอย (คำฮิตไทย หางประโยคเยินยอ ความสัมพันธ์คลุมเครือ อ้างผู้เชี่ยวชาญลอย เปิด-ปิดสูตรสำเร็จ) | ข้อ 8–12 |
-| **D** | การจัดรูปแบบและวรรคตอนนำเข้า (ตัวหนา/อีโมจิ ยัติภาค `—` เครื่องหมายวรรคตอนตะวันตก) | ข้อ 13–15 |
-| **E** | เศษซากแชตบอตและร่างเดิม (แชตบอต vs สุภาพลูกค้า ย้ำหัวข้อ/ร่างเดิม อธิบายซ้ำใน reply) | ข้อ 16–18 |
-| **F** | กลิ่นแปลอังกฤษและหลักภาษาไทยเฉพาะ (`ทำการ/ดำเนินการ` `ถูก` `การ/ความ` `มัน/สิ่งนี้` ทับศัพท์/code-switching หลักราชบัณฑิตฯ) | ข้อ 19–24 |
+| **A** | Padding Instead of Substance (inflated significance, melodramatic short lines, hollow slogans, filler framing) | Patterns 1–4 |
+| **B** | Formulaic Rhythm and Structure (forced rule of three, repetitive openers, stacked hedging) | Patterns 5–7 |
+| **C** | Promotional Fluff and Vague Attribution (Thai AI buzzwords, sycophantic tails, vague relations, unattributed experts, stock open/close) | Patterns 8–12 |
+| **D** | Imported Formatting and Punctuation (excessive bold/emoji, em-dash `—` overuse, Western punctuation inside Thai prose) | Patterns 13–15 |
+| **E** | Chatbot Residue and Draft Artifacts (chatbot tone vs polite support register, echoing headings/prompts, redundant restatements) | Patterns 16–18 |
+| **F** | English-to-Thai Calques and Thai Grammar (`ทำการ/ดำเนินการ`, unnatural passive `ถูก`, stacked `การ/ความ`, dummy `มัน/สิ่งนี้`, code-switching, Royal Society conventions) | Patterns 19–24 |
 
-## เครื่องมือตรวจสอบและชุดทดสอบ
+## Validation Tools and Test Suite
 
-ทุกสคริปต์ใช้ Python 3.9+ standard library และ Node >= 18 built-in เท่านั้น
+All scripts use Python 3.9+ standard library and Node >= 18 built-ins only:
 
 ```sh
-# ตรวจโครงสร้างแพ็กเกจ frontmatter ลิงก์ เวอร์ชัน และ stdlib-only
+# Validate package structure, frontmatter, links, version alignment, and stdlib-only imports
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/validate_package.py
 
-# ตรวจแพ็กเกจ Gemini Skills .zip ในหน่วยความจำ
+# Verify the Gemini Skills .zip package in memory
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/export_gemini_skill.py --check
 
-# รันชุดทดสอบ unit tests (check_structure, scan_thai_slop, cases.json, negative controls)
+# Run unit tests (check_structure, scan_thai_slop, cases.json, negative controls)
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
 
-# ทดสอบการติดตั้งจริงผ่าน npx skills add และ bin/humanizer-th.mjs ในสภาพแวดล้อมจำลองแยกจาก HOME
+# Test real installation via npx skills add and bin/humanizer-th.mjs in an isolated HOME
 PYTHONDONTWRITEBYTECODE=1 python3 tests/install_smoke.py
 
-# ตรวจโครงสร้าง Markdown และตัวเลข/ตัวดำเนินการหลังแก้ไฟล์
+# Check Markdown structure and numbers/comparators after editing a file
 python3 skills/humanizer-th/scripts/check_structure.py --check-tokens source.md edited.md
 
-# สแกนเบาะแสกลิ่น AI ภาษาไทยแบบ advisory (ไม่ใช่ AI detector, exit 0 เสมอ)
+# Advisory scan for Thai AI-writing cues (not an AI detector; always exits 0)
 python3 skills/humanizer-th/scripts/scan_thai_slop.py article.md
 ```
 
-ดูรายละเอียดชุดเคสภาษาไทย 22 กรณีและเกณฑ์ตรวจความหมายที่ [tests/README.md](tests/README.md)
+See [tests/README.md](tests/README.md) (Thai) for details on the 22 Thai test cases and semantic verification criteria.
 
-## ขอบเขตและข้อจำกัด
+## Scope and Limitations
 
-- สกิลนี้แยกขอบเขตจาก `thai-semi-formal-docs`: หากต้องการร่างใหม่ สรุป หรือจัดโครงสร้างเอกสารกึ่งทางการแบบขึ้นต้นด้วยผลกระทบหรือมติ ให้ใช้ `thai-semi-formal-docs` ส่วน `humanizer-th` ใช้ขัดเกลาข้อความที่มีอยู่แล้วโดยคงโครงสร้างและทะเบียนภาษาเดิม
-- หลักเกณฑ์ราชบัณฑิตยสภาในรุ่นนี้รวบรวมจากเอกสารสรุปมาตรฐานและแนวปฏิบัติสาธารณะ (ระดับหลักฐานรอง) และรายการคำฮิต AI ภาษาไทย (กลุ่ม `T3 Observational`) เป็นข้อสังเกตเชิงบรรณาธิการที่ยังไม่มีคลังวัดความถี่ทางการข้ามหลายรุ่นโมเดล
-- `check_structure.py --check-tokens` ตรวจเฉพาะโครงสร้าง Markdown ตัวเลข ตัวดำเนินการ และลิงก์ ใช้แทนการตรวจความหมายสองทิศทางไม่ได้
+- Separate scope from `thai-semi-formal-docs`: use `thai-semi-formal-docs` when drafting, summarizing, or restructuring semi-formal Thai announcements that lead with impact or decisions; use `humanizer-th` to polish existing Thai text while preserving its structure and register.
+- Royal Society of Thailand rules in this release are compiled from public summary standards (secondary evidence), and the Thai AI buzzword list (`T3 Observational`) reflects editorial observations rather than a formal cross-model frequency corpus.
+- `check_structure.py --check-tokens` checks Markdown structure, numbers, operators, and links only; it does not replace bidirectional semantic review.
 
-## ที่มาและสัญญาอนุญาต
+## Attribution and License
 
-- [op7418/Humanizer-zh](https://github.com/op7418/Humanizer-zh) (รุ่น `2026-09-23`, MIT License — Copyright (c) 2026 歸藏): ต้นแบบลำดับศักดิ์การคงความหมาย ขอบเขต `คงไว้` และแนวคิดการตรวจโครงสร้าง
-- [blader/humanizer](https://github.com/blader/humanizer) (v4.0.0, MIT License — Copyright (c) 2025 Siqi Chen): ต้นน้ำหมวดหมู่ A–E, การกัน prompt injection และแนวทาง packaging
-- [Wikipedia: Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing): ข้อสังเกตเชิงบรรณาธิการของรูปแบบงานเขียนจาก LLM
+- [op7418/Humanizer-zh](https://github.com/op7418/Humanizer-zh) (`2026-09-23`, MIT License — Copyright (c) 2026 歸藏): Inspiration for the meaning-preservation hierarchy, keep-intact boundaries, and structural checks.
+- [blader/humanizer](https://github.com/blader/humanizer) (v4.0.0, MIT License — Copyright (c) 2025 Siqi Chen): Upstream pattern taxonomy (A–E), prompt-injection resistance, and packaging conventions.
+- [Wikipedia: Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing): Editorial observations on LLM writing patterns.
 
-เผยแพร่ภายใต้ [MIT License](LICENSE)
+Released under the [MIT License](LICENSE).
