@@ -1,6 +1,6 @@
 {
   "name": "humanizer-th",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Edit existing Thai text across registers to remove AI-writing tells, English-to-Thai translationese, and empty padding while preserving facts, uncertainty, and author voice.",
   "license": "MIT",
