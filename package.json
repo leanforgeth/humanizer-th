@@ -1,0 +1,36 @@
+{
+  "name": "humanizer-th",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Edit existing Thai text across registers to remove AI-writing tells, English-to-Thai translationese, and empty padding while preserving facts, uncertainty, and author voice.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/leanforgeth/humanizer-th.git"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "humanizer-th": "./bin/humanizer-th.mjs"
+  },
+  "files": [
+    "bin/humanizer-th.mjs",
+    "skills/humanizer-th/**",
+    "LICENSE",
+    "README.md"
+  ],
+  "keywords": [
+    "agent-skills",
+    "humanizer",
+    "thai",
+    "writing",
+    "pi-package"
+  ],
+  "pi": {
+    "skills": [
+      "./skills/humanizer-th"
+    ]
+  }
+}
