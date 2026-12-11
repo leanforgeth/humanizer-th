@@ -349,19 +349,32 @@ def compare_tokens(
     converted_ok: list[dict[str, str]] = []
 
     if mode == "script" and missing_nums:
-        edited_prose = _prose_for_tokens(edited_text)
-        for token, count in list(missing_nums.items()):
-            clean = token.replace(",", "")
-            if clean.isdigit():
-                val = int(clean)
-                variants = int_to_thai_spoken(val)
-                matched = next((v for v in variants if v in edited_prose), None)
-                if matched:
-                    # Ensure it is not actually an invalid 'สิบเดียว'/'สิบหนึ่ง'
-                    converted_ok.append({"source": token, "spoken": matched})
-                    missing_nums[token] -= count
-                    if missing_nums[token] <= 0:
-                        del missing_nums[token]
+        remaining_prose = _prose_for_tokens(edited_text)
+        # Match larger integers / longer Thai spoken strings first and consume one occurrence at a time
+        # so smaller spoken words (e.g. 'สิบ' for 10) cannot collide inside larger ones ('แปดสิบเอ็ด' for 81)
+        # and repeated occurrences cannot all be satisfied by a single spoken word.
+        int_items = [
+            (tok, int(tok.replace(",", "")))
+            for tok in missing_nums
+            if tok.replace(",", "").isdigit()
+        ]
+        int_items.sort(key=lambda pair: (-pair[1], -len(pair[0]), pair[0]))
+
+        for token, val in int_items:
+            count = missing_nums[token]
+            variants = sorted(int_to_thai_spoken(val), key=len, reverse=True)
+            matched_count = 0
+            for _ in range(count):
+                matched = next((v for v in variants if v in remaining_prose), None)
+                if not matched:
+                    break
+                remaining_prose = remaining_prose.replace(matched, " ", 1)
+                converted_ok.append({"source": token, "spoken": matched})
+                matched_count += 1
+            if matched_count:
+                missing_nums[token] -= matched_count
+                if missing_nums[token] <= 0:
+                    del missing_nums[token]
 
     nums_ok = not missing_nums and not added_nums
     checks["numbers"] = nums_ok

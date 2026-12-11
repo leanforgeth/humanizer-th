@@ -154,6 +154,23 @@ class TestCheckStructure(unittest.TestCase):
         wrong_checks, _ = check_structure.compare_tokens(src, wrong_val, mode="script")
         self.assertFalse(wrong_checks["numbers"])
 
+        # F1 regression checks: dropped substring (10 -> สิบ inside 81 -> แปดสิบเอ็ด)
+        # and dropped duplicate occurrence (81 twice -> แปดสิบเอ็ด once) must fail.
+        sub_checks, _ = check_structure.compare_tokens(
+            "มี 10 และ 81 ข้อ", "มีแปดสิบเอ็ดข้อ", mode="script"
+        )
+        self.assertFalse(sub_checks["numbers"])
+
+        dup_checks, _ = check_structure.compare_tokens(
+            "ข้อ 81 และบท 81", "ข้อแปดสิบเอ็ด", mode="script"
+        )
+        self.assertFalse(dup_checks["numbers"])
+
+        both_ok, _ = check_structure.compare_tokens(
+            "มี 10 และ 81 ข้อ", "มีสิบและแปดสิบเอ็ดข้อ", mode="script"
+        )
+        self.assertTrue(all(both_ok.values()), both_ok)
+
 
 class TestScanThaiSlop(unittest.TestCase):
     def test_positive_high_signal_detections(self) -> None:
@@ -213,6 +230,12 @@ class TestScanThaiSlop(unittest.TestCase):
                 0,
                 f"Unexpected high_signal hit in clean sample '{name}': {res['hits']}",
             )
+
+        # F2 regression check: วันทำการ / เวลาทำการ / ที่ทำการ must not fire PERIPHRASTIC_VERB_WRAPPER
+        noun_compounds = "ส่งผลภายใน 3 วันทำการ ในเวลาทำการ ณ ที่ทำการไปรษณีย์"
+        comp_res = scan_thai_slop.scan_text(noun_compounds)
+        verb_hits = [h for h in comp_res["hits"] if h["rule_id"] == "PERIPHRASTIC_VERB_WRAPPER"]
+        self.assertEqual(verb_hits, [], f"False positive on Thai noun compounds: {verb_hits}")
 
     def test_cli_always_exits_zero_on_valid_file(self) -> None:
         rc = scan_thai_slop.main(["--json", str(FIXTURES / "structure.md")])
