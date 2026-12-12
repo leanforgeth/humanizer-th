@@ -6,14 +6,14 @@
   },
   "metadata": {
     "description": "Edit existing Thai text across registers to remove AI-writing tells, English-to-Thai translationese, and empty padding while preserving facts, uncertainty, and author voice.",
-    "version": "1.0.2"
+    "version": "1.0.3"
   },
   "plugins": [
     {
       "name": "humanizer-th",
       "source": "./",
       "description": "Edit existing Thai text across registers to remove AI-writing tells, English-to-Thai translationese, and empty padding while preserving facts, uncertainty, and author voice.",
-      "version": "1.0.2",
+      "version": "1.0.3",
       "license": "MIT"
     }
   ]

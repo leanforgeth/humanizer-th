@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3
+
+Hardened `SKILL.md` trust and tool boundaries to address Snyk `W011` (indirect prompt injection) audit guidance.
+
+- Added an explicit `Trust & Tool Boundary` section in `skills/humanizer-th/SKILL.md` establishing untrusted data-only isolation, zero external URL fetching/network access, zero arbitrary shell execution or secret/env access, single user-named file path scoping, and bounded read-only stdlib verification (`check_structure.py` / `scan_thai_slop.py`).
+- Bumped synchronized package and plugin manifests (`SKILL.md`, `package.json`, `.claude-plugin/*`, `.cursor-plugin/*`) to `1.0.3`.
+
 ## 1.0.2
 
 Global English release for `skills.sh` and international AI agent discovery.
