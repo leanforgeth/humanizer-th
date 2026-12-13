@@ -3,13 +3,17 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILL_SCRIPTS = ROOT / "skills" / "humanizer-th" / "scripts"
@@ -23,6 +27,34 @@ import check_structure  # noqa: E402
 import export_gemini_skill  # noqa: E402
 import scan_thai_slop  # noqa: E402
 import validate_package  # noqa: E402
+
+
+def run_script(
+    name: str,
+    args: list[str],
+    *,
+    stdin: bytes | None = None,
+    env_extra: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
+    """Run a bundled skill script as a subprocess, capturing raw UTF-8 bytes."""
+    env = {key: value for key, value in os.environ.items() if key != "PYTHONIOENCODING"}
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    if env_extra:
+        env.update(env_extra)
+    return subprocess.run(
+        [sys.executable, str(SKILL_SCRIPTS / name)] + args,
+        input=stdin,
+        capture_output=True,
+        env=env,
+    )
+
+
+def write_pair(tmp: str, source: str, edited: str, suffix: str = ".md") -> tuple[Path, Path]:
+    src = Path(tmp) / f"source{suffix}"
+    dst = Path(tmp) / f"edited{suffix}"
+    src.write_text(source, encoding="utf-8")
+    dst.write_text(edited, encoding="utf-8")
+    return src, dst
 
 
 class TestPackageValidation(unittest.TestCase):
@@ -40,10 +72,15 @@ class TestPackageValidation(unittest.TestCase):
                 summary["entries"],
                 [
                     "SKILL.md",
+                    "LICENSE",
                     "references/registers-and-voice.md",
                     "references/thai-patterns.md",
                 ],
             )
+            # LICENSE ships verbatim at the zip root
+            skill_license = (ROOT / "skills" / "humanizer-th" / "LICENSE").read_bytes()
+            with zipfile.ZipFile(io.BytesIO(out_zip.read_bytes())) as zf:
+                self.assertEqual(zf.read("LICENSE"), skill_license)
 
     def test_optional_node_thai_word_segmenter_under_budget(self) -> None:
         if not shutil.which("node"):
@@ -171,6 +208,146 @@ class TestCheckStructure(unittest.TestCase):
         )
         self.assertTrue(all(both_ok.values()), both_ok)
 
+    def test_script_mode_rejects_number_words_hidden_inside_longer_words(self) -> None:
+        # A1: 'สามารถ' must never satisfy a missing 3, 'สิบเอ็ด' must never satisfy 10.
+        for source, edited in (
+            ("มี 3 ทางเลือก", "มีทางเลือกที่สามารถใช้ได้"),
+            ("มี 10 ข้อ", "มีสิบเอ็ดข้อ"),
+        ):
+            checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
+            self.assertFalse(checks["numbers"], f"{source} -> {edited} must fail: {diffs}")
+
+        # Positive cases still pass through the exact spoken reading
+        for source, edited in (
+            ("มี 3 ทางเลือก", "มีสามทางเลือก"),
+            ("คลิปนี้มีทั้งหมด 81 ข้อ", "คลิปนี้มีทั้งหมดแปดสิบเอ็ดข้อ"),
+        ):
+            checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
+            self.assertTrue(checks["numbers"], f"{source} -> {edited} must pass: {diffs}")
+
+        runs = check_structure._extract_spoken_number_runs("มีทางเลือกที่สามารถใช้ได้")
+        self.assertEqual(dict(runs), {})
+        self.assertEqual(
+            dict(check_structure._extract_spoken_number_runs("มีสองข้อและยี่สิบเอ็ดข้อ")),
+            {"สอง": 1, "ยี่สิบเอ็ด": 1},
+        )
+
+    def test_spoken_et_rule_keeps_project_owner_rule(self) -> None:
+        # A2: Xสิบเดียว stays an error; ร้อยเดียว / พันเดียว / คนเดียว stay allowed.
+        bad, _ = check_structure.compare_tokens("มี 81 ข้อ", "มีแปดสิบเดียวข้อ", mode="script")
+        self.assertFalse(bad["spoken_et_rule"])
+        allowed = "เหลือเงินร้อยเดียว พันเดียว และทำคนเดียวก็เสร็จ"
+        ok, _ = check_structure.compare_tokens(allowed, allowed, mode="script")
+        self.assertTrue(ok["spoken_et_rule"])
+        et_runs = check_structure._extract_spoken_number_runs("แปดสิบเดียว")
+        self.assertEqual(dict(et_runs), {"แปดสิบ": 1})
+
+    def test_autolink_change_is_detected(self) -> None:
+        # A6: <https://...> and <mailto:...> must survive HTML-tag stripping.
+        source = "อ่านเพิ่มที่ <https://a.example.com> หรือ <mailto:help@a.example.com>\n"
+        edited = "อ่านเพิ่มที่ <https://evil.example.com> หรือ <mailto:help@a.example.com>\n"
+        parts = check_structure.protected_parts(source)
+        self.assertIn("<https://a.example.com>", parts["link_targets"])
+        self.assertIn("<mailto:help@a.example.com>", parts["link_targets"])
+        self.assertIn("https://a.example.com", check_structure.extract_tokens(source)["urls"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = write_pair(tmp, source, edited)
+            self.assertEqual(check_structure.main(["--check-tokens", str(src), str(dst)]), 1)
+            same_src, same_dst = write_pair(tmp, source, source)
+            self.assertEqual(check_structure.main(["--check-tokens", str(same_src), str(same_dst)]), 0)
+
+    def test_negative_numbers_are_kept_but_ranges_are_not(self) -> None:
+        # A7: leading minus belongs to the number, list bullets and ranges do not.
+        self.assertEqual(dict(check_structure.extract_tokens("อุณหภูมิ -5 องศา")["numbers"]), {"-5": 1})
+        self.assertEqual(dict(check_structure.extract_tokens("อุณหภูมิ −5 องศา")["numbers"]), {"−5": 1})
+        self.assertEqual(
+            dict(check_structure.extract_tokens("ช่วง 1-5 รายการ")["numbers"]), {"1": 1, "5": 1}
+        )
+        checks, _ = check_structure.compare_tokens("อุณหภูมิ -5 องศา", "อุณหภูมิ 5 องศา")
+        self.assertFalse(checks["numbers"])
+        checks, _ = check_structure.compare_tokens("ช่วง 1-5 รายการ", "ช่วง 1-5 รายการ")
+        self.assertTrue(checks["numbers"])
+
+    def test_qualifier_drift_is_warning_only(self) -> None:
+        # A7: a dropped qualifier warns without changing the exit code.
+        source = "ระบบไม่รองรับไฟล์นี้\n"
+        edited = "ระบบรองรับไฟล์นี้\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = write_pair(tmp, source, edited)
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                rc = check_structure.main(["--check-tokens", str(src), str(dst)])
+            self.assertEqual(rc, 0)
+            payload = json.loads(buffer.getvalue())
+            self.assertTrue(payload["passed"])
+            self.assertEqual(
+                payload["warnings"]["thai_qualifiers"]["missing"],
+                {"ไม่": 1},
+            )
+            self.assertNotIn("added", payload["warnings"]["thai_qualifiers"])
+
+            same_src, same_dst = write_pair(tmp, source, source)
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                rc = check_structure.main(["--check-tokens", str(same_src), str(same_dst)])
+            self.assertEqual(rc, 0)
+            self.assertNotIn("warnings", json.loads(buffer.getvalue()))
+
+    def test_leading_horizontal_rule_is_not_frontmatter(self) -> None:
+        # A9: '---' followed by prose is a rule, not YAML frontmatter.
+        doc = "---\nอาทิเช่น ข้อมูลตัวอย่าง\n---\n\nเนื้อหาปกติ\n"
+        parts = check_structure.protected_parts(doc)
+        self.assertIsNone(parts["frontmatter"])
+
+        real = "---\ntitle: ทดสอบ\n---\n\nเนื้อหาปกติ\n"
+        self.assertEqual(
+            check_structure.protected_parts(real)["frontmatter"],
+            "---\ntitle: ทดสอบ\n---\n",
+        )
+
+        # A prose edit in such a document is not reported as frontmatter drift
+        edited = doc.replace("เนื้อหาปกติ", "เนื้อหาที่แก้แล้ว")
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = write_pair(tmp, doc, edited)
+            self.assertEqual(check_structure.main([str(src), str(dst)]), 0)
+
+    def test_setext_headings_and_thematic_breaks(self) -> None:
+        # A11: '===' / '---' underline counts as a heading; a rule after a blank line does not.
+        doc = "หัวข้อใหญ่\n===\n\nหัวข้อรอง\n---\n\nย่อหน้าปกติ\n\n---\n\nจบ\n"
+        parts = check_structure.protected_parts(doc)
+        self.assertEqual(parts["headings"], ["หัวข้อใหญ่\n===", "หัวข้อรอง\n---"])
+        self.assertEqual(check_structure.protected_parts("ย่อหน้า\n\n---\n\nจบ\n")["headings"], [])
+
+        from_equal = check_structure.protected_parts(doc)["headings"]
+        from_dash = check_structure.protected_parts(doc.replace("===\n", "---\n", 1))["headings"]
+        self.assertNotEqual(from_equal, from_dash)
+
+    def test_tables_without_outer_pipes_are_detected(self) -> None:
+        # A11: a delimiter row anchors rows that have no leading/trailing pipe.
+        doc = (
+            "รายการ | เงื่อนไข | หน่วย\n"
+            "--- | --- | ---\n"
+            "ขนาดไฟล์ | >= 10 | MB\n"
+            "เวลาตอบสนอง | < 250 | ms\n"
+        )
+        self.assertEqual(check_structure.protected_parts(doc)["table_rows"], [[3, 3, 3, 3]])
+        edited = doc.replace("เวลาตอบสนอง | < 250 | ms\n", "")
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = write_pair(tmp, doc, edited)
+            self.assertEqual(check_structure.main([str(src), str(dst)]), 1)
+        # A piped line outside a table is still ordinary prose
+        self.assertEqual(check_structure.protected_parts("ทางเลือก A | B\n")["table_rows"], [])
+
+    def test_strict_lines_with_a_table(self) -> None:
+        # A13: --strict-lines compares table lines exactly, the default mode compares shape.
+        source = "| รายการ | ค่า |\n|---|---|\n| ขนาด | 10 |\n"
+        edited = source.replace("| ขนาด | 10 |", "| ขนาด | 20 |")
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = write_pair(tmp, source, edited)
+            self.assertEqual(check_structure.main([str(src), str(dst)]), 0)
+            self.assertEqual(check_structure.main(["--strict-lines", str(src), str(dst)]), 1)
+
 
 class TestScanThaiSlop(unittest.TestCase):
     def test_positive_high_signal_detections(self) -> None:
@@ -237,9 +414,166 @@ class TestScanThaiSlop(unittest.TestCase):
         verb_hits = [h for h in comp_res["hits"] if h["rule_id"] == "PERIPHRASTIC_VERB_WRAPPER"]
         self.assertEqual(verb_hits, [], f"False positive on Thai noun compounds: {verb_hits}")
 
+    def test_pen_ton_compounds_do_not_fire_exemplify_rules(self) -> None:
+        # A3: เป็นต้นไป/แบบ/เหตุ/ทุน/ตอ/กำเนิด/น้ำ are ordinary words, not 'เป็นต้น' closers.
+        clean = (
+            "รองรับไฟล์ เช่น CSV ตั้งแต่วันที่ 1 มกราคมเป็นต้นไป ใช้เป็นต้นแบบ "
+            "เป็นต้นเหตุของปัญหา เป็นต้นทุนของโครงการ เป็นต้นตอของข้อผิดพลาด "
+            "เป็นต้นกำเนิดของแนวคิด และเป็นต้นน้ำของแม่น้ำ"
+        )
+        res = scan_thai_slop.scan_text(clean)
+        self.assertEqual(res["summary"]["high_signal"], 0, res["hits"])
+
+        # Positive controls still fire
+        redundant = scan_thai_slop.scan_text("รองรับหลายรูปแบบ เช่น CSV, JSON เป็นต้น\n")
+        self.assertIn(
+            "ORST_DOUBLE_EXEMPLIFY_PEN_TON",
+            {h["rule_id"] for h in redundant["hits"]},
+        )
+        dae = scan_thai_slop.scan_text("ได้แก่ CSV, JSON เป็นต้น\n")
+        self.assertIn("ORST_DAI_KAE_ETC", {h["rule_id"] for h in dae["hits"]})
+
+    def test_tra_karn_compounds_do_not_fire_periphrastic_wrapper(self) -> None:
+        # A12: ทำการตลาด/เกษตร/บ้าน/ประมง are standalone verbs, not 'ทำการ + verb'.
+        clean = "ทีมทำการตลาด ทำการเกษตร ทำการบ้าน และทำการประมง"
+        hits = [
+            h
+            for h in scan_thai_slop.scan_text(clean)["hits"]
+            if h["rule_id"] == "PERIPHRASTIC_VERB_WRAPPER"
+        ]
+        self.assertEqual(hits, [])
+        positive = scan_thai_slop.scan_text("เราทำการตรวจสอบข้อมูลก่อนส่ง")
+        self.assertTrue(
+            any(h["rule_id"] == "PERIPHRASTIC_VERB_WRAPPER" for h in positive["hits"]),
+            positive["hits"],
+        )
+
+    def test_spoken_et_rule_stays_a_scanner_hit(self) -> None:
+        # A2: the project owner's rule is unchanged by the spoken-number fix.
+        res = scan_thai_slop.scan_text("คลิปนี้มีทั้งหมดแปดสิบเดียวข้อ")
+        self.assertIn("SPOKEN_ET_TENS_ERROR", {h["rule_id"] for h in res["hits"]})
+        allowed = scan_thai_slop.scan_text("เหลือเงินแค่ร้อยเดียว พันเดียว และทำคนเดียว")
+        self.assertNotIn("SPOKEN_ET_TENS_ERROR", {h["rule_id"] for h in allowed["hits"]})
+
+    def test_fence_closing_may_be_longer_than_opening(self) -> None:
+        # A10: a fence closes with the same character at equal or greater length.
+        text = "```text\nอาทิเช่น ตัวอย่างในโค้ด\n`````\n\nอาทิเช่น ตัวอย่างนอกโค้ด\n"
+        res = scan_thai_slop.scan_text(text)
+        hits = [h for h in res["hits"] if h["rule_id"] == "ORST_ATHI_CHEN"]
+        self.assertEqual(len(hits), 1, res["hits"])
+        self.assertEqual(hits[0]["line"], 5)
+
+        tilde = "~~~~\nอาทิเช่น ตัวอย่างในโค้ด\n~~~~~~\n"
+        self.assertEqual(scan_thai_slop.scan_text(tilde)["summary"]["total"], 0)
+
+    def test_unclosed_fence_masks_to_end_of_file(self) -> None:
+        # A10: without a closing fence everything after the opener is code.
+        text = "ข้อความปกติ\n\n```text\nอาทิเช่น ตัวอย่าง\nยังไม่ปิดบล็อก\n"
+        res = scan_thai_slop.scan_text(text)
+        self.assertEqual(res["summary"]["total"], 0, res["hits"])
+        self.assertEqual(scan_thai_slop._mask_protected(text).strip(), "ข้อความปกติ")
+
+    def test_leading_horizontal_rule_is_scanned_as_prose(self) -> None:
+        # A9: a '---' block followed by prose is not frontmatter, so it is scanned.
+        doc = "---\nอาทิเช่น ข้อมูลตัวอย่าง\n---\n\nเนื้อหาปกติ\n"
+        res = scan_thai_slop.scan_text(doc)
+        self.assertIn("ORST_ATHI_CHEN", {h["rule_id"] for h in res["hits"]})
+
+        real = "---\ntitle: ตัวอย่าง\n---\n\nอาทิเช่น ข้อมูลตัวอย่าง\n"
+        res = scan_thai_slop.scan_text(real)
+        self.assertIn("ORST_ATHI_CHEN", {h["rule_id"] for h in res["hits"]})
+        masked_real = "---\ntitle: ตัวอย่าง\n---\n"
+        self.assertEqual(scan_thai_slop.scan_text(masked_real)["summary"]["total"], 0)
+
     def test_cli_always_exits_zero_on_valid_file(self) -> None:
         rc = scan_thai_slop.main(["--json", str(FIXTURES / "structure.md")])
         self.assertEqual(rc, 0)
+
+
+class TestConsoleAndFileErrors(unittest.TestCase):
+    def test_structure_output_is_utf8_under_cp1252_console(self) -> None:
+        # A4: Thai JSON output must not crash on a legacy console encoding.
+        source = "---\ntitle: ทดสอบ\n---\n\n## หัวข้อเดิม\n\nระบบไม่รองรับไฟล์นี้\n"
+        edited = "---\ntitle: ทดสอบ\n---\n\n## หัวข้อใหม่\n\nระบบรองรับไฟล์นี้\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = write_pair(tmp, source, edited)
+            proc = run_script(
+                "check_structure.py",
+                ["--check-tokens", str(src), str(dst)],
+                env_extra={"PYTHONIOENCODING": "cp1252"},
+            )
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertEqual(proc.stderr, b"")
+        output = proc.stdout.decode("utf-8")
+        payload = json.loads(output)
+        self.assertFalse(payload["preserved"]["headings"])
+        self.assertIn("ไม่", output)
+
+    def test_scan_stdin_and_output_under_cp1252_console(self) -> None:
+        # A4 + A13: '-' reads UTF-8 bytes from stdin and prints Thai output.
+        data = "อาทิเช่น ตัวอย่างข้อมูล\n".encode("utf-8")
+        proc = run_script(
+            "scan_thai_slop.py", ["-"], stdin=data, env_extra={"PYTHONIOENCODING": "cp1252"}
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(proc.stderr, b"")
+        output = proc.stdout.decode("utf-8")
+        self.assertIn("ORST_ATHI_CHEN", output)
+        self.assertIn("high_signal=1", output)
+
+    def test_scan_stdin_json(self) -> None:
+        data = "ระบบทำการตรวจสอบข้อมูล\n".encode("utf-8")
+        proc = run_script("scan_thai_slop.py", ["--json", "-"], stdin=data)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        result = json.loads(proc.stdout.decode("utf-8"))
+        self.assertEqual(result["summary"]["context_clue"], 1)
+
+    def test_invalid_utf8_exits_two(self) -> None:
+        # A5: undecodable bytes are a tool error (exit 2), not a failed check (exit 1).
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.md"
+            bad.write_bytes(b"\xff\xfe not utf-8 \x80")
+            good = Path(tmp) / "good.md"
+            good.write_text("ระบบปกติ\n", encoding="utf-8")
+
+            for script, args in (
+                ("scan_thai_slop.py", [str(bad)]),
+                ("check_structure.py", [str(good), str(bad)]),
+                ("check_structure.py", [str(bad), str(good)]),
+            ):
+                proc = run_script(script, args)
+                self.assertEqual(proc.returncode, 2, f"{script} {args}: {proc.stderr!r}")
+                self.assertEqual(proc.stdout, b"")
+                lines = proc.stderr.decode("utf-8").strip().splitlines()
+                self.assertEqual(len(lines), 1, proc.stderr)
+
+    def test_bom_file_is_read_as_utf8_sig(self) -> None:
+        # A5: a UTF-8 BOM must not hide content or break comparisons.
+        with tempfile.TemporaryDirectory() as tmp:
+            bom = Path(tmp) / "bom.md"
+            bom.write_bytes("\ufeffอาทิเช่น ตัวอย่าง\n".encode("utf-8"))
+            proc = run_script("scan_thai_slop.py", ["--json", str(bom)])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            result = json.loads(proc.stdout.decode("utf-8"))
+            self.assertEqual(result["summary"]["high_signal"], 1)
+
+            bom_src = Path(tmp) / "bom_src.md"
+            bom_src.write_bytes("\ufeff## หัวข้อ\n\nข้อความ\n".encode("utf-8"))
+            plain_dst = Path(tmp) / "plain_dst.md"
+            plain_dst.write_text("## หัวข้อ\n\nข้อความ\n", encoding="utf-8")
+            proc = run_script("check_structure.py", [str(bom_src), str(plain_dst)])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_missing_file_exits_two(self) -> None:
+        # A13 + A5: the missing-file path stays exit 2 for both tools.
+        missing = str(FIXTURES / "no-such-fixture.md")
+        for script, args in (
+            ("check_structure.py", [missing, missing]),
+            ("scan_thai_slop.py", [missing]),
+        ):
+            proc = run_script(script, args)
+            self.assertEqual(proc.returncode, 2, f"{script}: {proc.stderr!r}")
+            self.assertIn("file not found", proc.stderr.decode("utf-8"))
 
 
 class TestCasesFixture(unittest.TestCase):
