@@ -87,7 +87,7 @@ Every example uses only facts from the source text without adding external infor
 >
 > **After:** คลิปนี้สรุปทั้งหมดแปดสิบเอ็ดข้อ เหลือเวลาแค่ร้อยเดียวแต่ทำคนเดียวก็เสร็จได้
 
-`Xสิบเดียว` read as a number is wrong and becomes `Xสิบเอ็ด`, while `ร้อยเดียว` meaning 100 stays as is. If the source clearly means "only X0", such as `ห้าสิบเดียว` for only 50 baht, the skill asks or points it out instead of silently changing the amount.
+`Xสิบเดียว` read as a number is wrong and becomes `Xสิบเอ็ด`, while `ร้อยเดียว` meaning 100 stays as is. If the source clearly means "only X0", such as `ห้าสิบเดียว` for only 50 baht, the skill asks or points it out instead of silently changing the number.
 
 ## Overview of the 6 Thai Pattern Categories (24 Patterns)
 
