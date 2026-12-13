@@ -258,9 +258,13 @@ class TestCheckStructure(unittest.TestCase):
             self.assertEqual(check_structure.main(["--check-tokens", str(same_src), str(same_dst)]), 0)
 
     def test_negative_numbers_are_kept_but_ranges_are_not(self) -> None:
-        # A7: leading minus belongs to the number, list bullets and ranges do not.
+        # A7 + R4/R5: a minus belongs to the number only at a real word boundary,
+        # U+2212 folds into '-', and ranges still split.
         self.assertEqual(dict(check_structure.extract_tokens("อุณหภูมิ -5 องศา")["numbers"]), {"-5": 1})
-        self.assertEqual(dict(check_structure.extract_tokens("อุณหภูมิ −5 องศา")["numbers"]), {"−5": 1})
+        self.assertEqual(dict(check_structure.extract_tokens("อุณหภูมิ −5 องศา")["numbers"]), {"-5": 1})
+        self.assertEqual(dict(check_structure.extract_tokens("อุณหภูมิ-5 องศา")["numbers"]), {"5": 1})
+        self.assertEqual(dict(check_structure.extract_tokens("ข้อ-1")["numbers"]), {"1": 1})
+        self.assertEqual(dict(check_structure.extract_tokens("(-5)")["numbers"]), {"-5": 1})
         self.assertEqual(
             dict(check_structure.extract_tokens("ช่วง 1-5 รายการ")["numbers"]), {"1": 1, "5": 1}
         )
@@ -268,6 +272,77 @@ class TestCheckStructure(unittest.TestCase):
         self.assertFalse(checks["numbers"])
         checks, _ = check_structure.compare_tokens("ช่วง 1-5 รายการ", "ช่วง 1-5 รายการ")
         self.assertTrue(checks["numbers"])
+        # A dash-style-only change passes
+        checks, _ = check_structure.compare_tokens("อุณหภูมิ -5 องศา", "อุณหภูมิ −5 องศา")
+        self.assertTrue(checks["numbers"])
+
+    def test_negative_numbers_work_in_script_mode(self) -> None:
+        # R2: 'ลบห้า' reads as -5 and never satisfies a missing 5.
+        checks, diffs = check_structure.compare_tokens(
+            "อุณหภูมิ -5 องศา", "อุณหภูมิ ลบห้า องศา", mode="script"
+        )
+        self.assertTrue(checks["numbers"], diffs)
+        checks, _ = check_structure.compare_tokens(
+            "อุณหภูมิ 5 องศา", "อุณหภูมิ ลบห้า องศา", mode="script"
+        )
+        self.assertFalse(checks["numbers"])
+        checks, diffs = check_structure.compare_tokens(
+            "อุณหภูมิ -100 องศา", "อุณหภูมิ ลบร้อย องศา", mode="script"
+        )
+        self.assertTrue(checks["numbers"], diffs)
+        self.assertEqual(
+            dict(check_structure._extract_spoken_number_runs("ลบ ห้า และ ลบห้า")),
+            {"ลบห้า": 2},
+        )
+
+    def test_spoken_numbers_inside_ordinary_words_do_not_match(self) -> None:
+        # R1: number words that only begin an ordinary word are not numbers.
+        false_passes = {
+            "5_to_ham": ("ห้ามจอด 5 คัน", "ห้ามจอดรถ"),
+            "5_to_hang": ("มี 5 ร้าน", "มีห้าง"),
+            "3_to_samnen": ("มี 3 รูป", "มีสามเณร"),
+            "6_to_hoklom": ("ล้ม 6 ครั้ง", "หกล้ม"),
+            "9_to_kao_i": ("มี 9 ตัว", "มีเก้าอี้"),
+            "1000_to_phan": ("มี 1000 ชิ้น", "มีพันธุ์"),
+            "1000_to_phanek": ("มี 1000 นาย", "มีพันเอก"),
+            "100_to_roila": ("มี 100 ส่วน", "มีร้อยละ"),
+            "100000_to_sandee": ("มี 100000 คน", "มีแสนดี"),
+            "8_to_paep": ("เปื้อน 8 จุด", "แปดเปื้อน"),
+        }
+        for name, (source, edited) in false_passes.items():
+            checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
+            self.assertFalse(checks["numbers"], f"{name}: {diffs}")
+        self.assertEqual(
+            dict(check_structure._extract_spoken_number_runs("ห้าม เก้าอี้ พันธุ์ ร้อยละ แสนดี")),
+            {},
+        )
+
+        # Real numbers followed by a consonant still pass
+        passes = {
+            "5": ("มี 5 คัน", "มีห้าคัน"),
+            "3x": ("มี 3 เท่า", "มีสามเท่า"),
+            "300000": ("มี 300000 บาท", "มีสามแสนบาท"),
+            "1000_rows": ("มี 1000 แถว", "มีหนึ่งพันแถว"),
+        }
+        for name, (source, edited) in passes.items():
+            checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
+            self.assertTrue(checks["numbers"], f"{name}: {diffs}")
+
+    def test_may_and_mai_qualifier_counting(self) -> None:
+        # R6: 'ไม่' excludes the 'ยังไม่' it overlaps, and 'อาจารย์' is not 'อาจ'.
+        self.assertEqual(dict(check_structure.extract_qualifiers("อาจารย์ที่ปรึกษา")), {})
+        self.assertEqual(dict(check_structure.extract_qualifiers("ยังไม่เสร็จ")), {"ยังไม่": 1})
+        self.assertEqual(
+            dict(check_structure.extract_qualifiers("ระบบอาจไม่รองรับ")),
+            {"ไม่": 1, "อาจ": 1},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = write_pair(tmp, "ทีมอาจารย์ประจำ\n", "ทีมอาจารย์พิเศษ\n")
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                rc = check_structure.main(["--check-tokens", str(src), str(dst)])
+            self.assertEqual(rc, 0)
+            self.assertNotIn("warnings", json.loads(buffer.getvalue()))
 
     def test_qualifier_drift_is_warning_only(self) -> None:
         # A7: a dropped qualifier warns without changing the exit code.
@@ -338,6 +413,9 @@ class TestCheckStructure(unittest.TestCase):
             self.assertEqual(check_structure.main([str(src), str(dst)]), 1)
         # A piped line outside a table is still ordinary prose
         self.assertEqual(check_structure.protected_parts("ทางเลือก A | B\n")["table_rows"], [])
+        # R7: GFM accepts a single-dash delimiter row
+        short = "a|b\n-|-\nc|d\n"
+        self.assertEqual(check_structure.protected_parts(short)["table_rows"], [[2, 2, 2]])
 
     def test_strict_lines_with_a_table(self) -> None:
         # A13: --strict-lines compares table lines exactly, the default mode compares shape.
@@ -563,6 +641,25 @@ class TestConsoleAndFileErrors(unittest.TestCase):
             plain_dst.write_text("## หัวข้อ\n\nข้อความ\n", encoding="utf-8")
             proc = run_script("check_structure.py", [str(bom_src), str(plain_dst)])
             self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_bom_file_keeps_first_heading_on_line_1(self) -> None:
+        # R8 (A5): the BOM is stripped, so a heading on line 1 keeps its heading.
+        with tempfile.TemporaryDirectory() as tmp:
+            bom = Path(tmp) / "bom.md"
+            bom.write_bytes("\ufeff# หัวข้อแรก\n\nเนื้อหา\n".encode("utf-8"))
+            text = bom.read_text(encoding="utf-8-sig")
+            self.assertEqual(
+                check_structure.protected_parts(text)["headings"], ["# หัวข้อแรก"]
+            )
+            same = Path(tmp) / "same.md"
+            same.write_text("# หัวข้อแรก\n\nเนื้อหา\n", encoding="utf-8")
+            proc = run_script("check_structure.py", [str(bom), str(same)])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+            without_heading = Path(tmp) / "without_heading.md"
+            without_heading.write_text("เนื้อหา\n", encoding="utf-8")
+            proc = run_script("check_structure.py", [str(bom), str(without_heading)])
+            self.assertEqual(proc.returncode, 1, proc.stderr)
 
     def test_missing_file_exits_two(self) -> None:
         # A13 + A5: the missing-file path stays exit 2 for both tools.

@@ -45,17 +45,40 @@ THAI_NUMBER_WORDS = (
     "ล้าน",
 )
 
+# A spoken reading may carry an explicit minus ('ลบห้า' for -5); the space after
+# 'ลบ' is optional and is stripped before the run is compared.
 SPOKEN_NUMBER_RUN_RE = re.compile(
-    "(?:" + "|".join(sorted(THAI_NUMBER_WORDS, key=len, reverse=True)) + ")+"
+    r"(?:ลบ\s*)?(?:" + "|".join(sorted(THAI_NUMBER_WORDS, key=len, reverse=True)) + ")+"
 )
 
 # Dependent Thai marks that cannot start a new word. A number-word match directly
 # followed by one is only a prefix of a longer word (สาม in สามารถ, สาม in สามี).
 THAI_WORD_CONTINUATION_RE = re.compile(r"[\u0E30-\u0E3A\u0E45\u0E47-\u0E4E]")
 
-# Row delimiter of a Markdown pipe table, e.g. '--- | ---' or '| :--- | ---: |'
+# Ordinary Thai words that merely begin with a number word (ห้าม, เก้าอี้, พันธุ์,
+# ร้อยละ). They must never satisfy a missing number.
+NON_NUMBER_WORD_PREFIXES = (
+    "ห้าม",
+    "ห้าง",
+    "สามเณร",
+    "สามล้อ",
+    "หกล้ม",
+    "เก้าอี้",
+    "พันธ",
+    "พันเอก",
+    "พันโท",
+    "พันตรี",
+    "ร้อยละ",
+    "ร้อยเรียง",
+    "ร้อยกรอง",
+    "แสนดี",
+    "แสนรู้",
+    "แปดเปื้อน",
+)
+
+# Row delimiter of a Markdown pipe table, e.g. '- | -' or '| :--- | ---: |'
 TABLE_DELIMITER_ROW_RE = re.compile(
-    r"\A\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)+\|?\Z"
+    r"\A\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?\Z"
 )
 
 SETEXT_UNDERLINE_RE = re.compile(r"\A[ \t]{0,3}(=+|-+)[ \t]*\Z")
@@ -457,12 +480,13 @@ def extract_tokens(text: str) -> dict[str, Counter[str]]:
             prose_no_urls,
         )
     )
-    # Normalize Thai digits to Arabic digits for multiset comparison
-    digit_prose = prose_no_urls.translate(THAI_DIGITS)
-    # A leading minus (ASCII or U+2212) is part of the number only when it does not
-    # continue a digit, word, or earlier hyphen: '-5' is negative, '1-5' is a range.
+    # Normalize Thai digits to Arabic digits for multiset comparison, and fold the
+    # typographic minus U+2212 into ASCII '-' so dash style alone never fails.
+    digit_prose = prose_no_urls.translate(THAI_DIGITS).replace("−", "-")
+    # A leading minus is part of the number only after whitespace, line start or
+    # opening punctuation: '-5' is negative, '1-5' is a range and 'ข้อ-1' is 1.
     numbers = Counter(
-        re.findall(r"(?:(?<![A-Za-z0-9_-])[-−])?\d+(?:,\d{3})*(?:\.\d+)?%?", digit_prose)
+        re.findall(r"(?:(?<![A-Za-z0-9_฀-๿-])-)?\d+(?:,\d{3})*(?:\.\d+)?%?", digit_prose)
     )
     return {
         "urls": urls,
@@ -473,12 +497,20 @@ def extract_tokens(text: str) -> dict[str, Counter[str]]:
 
 
 def extract_qualifiers(text: str) -> Counter[str]:
-    """Count conservative Thai qualifiers in prose only (protected parts excluded)."""
+    """Count conservative Thai qualifiers in prose only (protected parts excluded).
+
+    'ไม่' excludes the 'ยังไม่' it overlaps, and 'อาจ' ignores 'อาจารย์'.
+    """
     prose = _prose_for_tokens(text)
     counts: Counter[str] = Counter()
     for qualifier in THAI_QUALIFIERS:
-        found = prose.count(qualifier)
-        if found:
+        if qualifier == "ไม่":
+            found = prose.count("ไม่") - prose.count("ยังไม่")
+        elif qualifier == "อาจ":
+            found = len(re.findall(r"อาจ(?!ารย์)", prose))
+        else:
+            found = prose.count(qualifier)
+        if found > 0:
             counts[qualifier] = found
     return counts
 
@@ -498,15 +530,18 @@ def qualifier_warnings(source_text: str, edited_text: str) -> dict[str, dict[str
 def _extract_spoken_number_runs(text: str) -> Counter[str]:
     """Extract maximal Thai spoken-number runs, dropping words that only prefix a word.
 
-    'สามารถ' yields the run 'สาม', which is a prefix of a longer Thai word and must
-    never satisfy a missing number 3.
+    'สามารถ' and 'ห้าม' yield runs that are prefixes of longer Thai words and must
+    never satisfy a missing number. Runs are keyed with all whitespace removed so
+    'ลบ ห้า' and 'ลบห้า' compare equal.
     """
     runs: Counter[str] = Counter()
     for match in SPOKEN_NUMBER_RUN_RE.finditer(text):
         end = match.end()
+        if text.startswith(NON_NUMBER_WORD_PREFIXES, match.start()):
+            continue
         if end < len(text) and THAI_WORD_CONTINUATION_RE.match(text, end):
             continue
-        runs[match.group(0)] += 1
+        runs[re.sub(r"\s+", "", match.group(0))] += 1
     return runs
 
 
@@ -545,7 +580,13 @@ def compare_tokens(
 
         for token, val in int_items:
             count = missing_nums[token]
-            variants = sorted(int_to_thai_spoken(val), key=len, reverse=True)
+            if val < 0:
+                variants = [
+                    "ลบ" + reading for reading in int_to_thai_spoken(abs(val))
+                ]
+            else:
+                variants = int_to_thai_spoken(val)
+            variants = sorted(variants, key=len, reverse=True)
             matched_count = 0
             for variant in variants:
                 while count > 0 and runs.get(variant, 0) > 0:
