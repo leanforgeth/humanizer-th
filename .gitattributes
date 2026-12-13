@@ -1,0 +1,6 @@
+# Normalize all tracked text files to LF in the working tree and in the repo.
+* text=auto eol=lf
+
+# Binary assets must never be converted or diffed as text.
+*.zip binary
+*.png binary

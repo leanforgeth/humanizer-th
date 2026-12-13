@@ -16,16 +16,41 @@ PATTERNS_MD = SKILL_DIR / "references" / "thai-patterns.md"
 ALLOWED_TOP_YAML_KEYS = {"name", "description", "license", "metadata"}
 FORBIDDEN_TOP_YAML_KEYS = {"allowed-tools", "version", "compatibility"}
 
+# Python 3.10+ exposes sys.stdlib_module_names; 3.9 does not. The fallback lists every
+# stdlib module the repo imports today (tarfile included) plus common safe ones.
+STDLIB_FALLBACK = frozenset(
+    """
+    __future__ argparse ast collections contextlib copy dataclasses datetime difflib
+    enum functools glob hashlib io itertools json locale os pathlib platform re shutil
+    stat string subprocess sys tarfile tempfile textwrap time typing unicodedata
+    unittest warnings zipfile
+    """.split()
+)
+
+# Each entry: repo-relative file and the tolerant regexes stating the total pattern count.
+# Bare "(\d+) ข้อ" / "(\d+) รูปแบบ" forms are deliberately absent: they match unrelated
+# numbers. Where the count sits in a heading, the pattern is anchored to heading lines.
+PATTERN_COUNT_SOURCES = (
+    (
+        "skills/humanizer-th/references/thai-patterns.md",
+        (r"(?m)^#.*?\((\d+)\s*ข้อ\)",),
+    ),
+    ("README.md", (r"(?m)^#.*?\((\d+)\s+Patterns?\)",)),
+    ("README.th.md", (r"(?m)^#.*?\((\d+)\s*ข้อ\)", r"รูปแบบทั้งหมด\s*(\d+)\s*ข้อ")),
+    ("tests/README.md", (r"1\.\.(\d+)",)),
+)
+
 
 def fail(msg: str) -> None:
     raise SystemExit(f"VALIDATION FAILED: {msg}")
 
 
 def parse_frontmatter(text: str) -> tuple[str, dict[str, str]]:
-    m = re.match(r"\A---\n(.*?)\n---\n", text, re.S)
+    # Accept both LF and CRLF line endings (Windows checkouts, .gitattributes eol=lf aside).
+    m = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", text, re.S)
     if not m:
         fail("SKILL.md must start with YAML frontmatter delimited by ---")
-    fm = m.group(1)
+    fm = m.group(1).replace("\r\n", "\n")
     top_keys: list[str] = []
     for line in fm.splitlines():
         km = re.match(r"^([A-Za-z0-9_-]+):", line)
@@ -130,6 +155,33 @@ def check_patterns() -> int:
     return len(nums)
 
 
+def stated_pattern_counts(text: str, patterns: tuple[str, ...]) -> list[int]:
+    """Return every total pattern count stated in text. No stated count means no entries."""
+    counts: list[int] = []
+    for pattern in patterns:
+        for value in re.findall(pattern, text):
+            counts.append(int(value))
+    return counts
+
+
+def check_stated_pattern_counts(count: int, root: Path = ROOT) -> None:
+    """Fail when prose states a pattern total that differs from the actual 1..N headers."""
+    for rel, patterns in PATTERN_COUNT_SOURCES:
+        path = root / rel
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        stated = stated_pattern_counts(text, patterns)
+        if not stated:
+            continue
+        wrong = sorted({value for value in stated if value != count})
+        if wrong:
+            fail(
+                f"{rel} states {wrong} patterns but thai-patterns.md has {count} "
+                f"(pattern headers must run 1..{count})"
+            )
+
+
 def check_manifests_and_versions(skill_meta: dict[str, str]) -> None:
     pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     claude_plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -203,7 +255,8 @@ def check_stdlib_and_hygiene() -> None:
         fail(f"Clean stray artifacts from repo: {bad_artifacts}")
 
     # Python stdlib-only AST audit (allow local test/script sibling imports inside tests/)
-    stdlib = set(sys.stdlib_module_names)
+    # Python 3.9 has no sys.stdlib_module_names; fall back to a curated set.
+    stdlib = set(getattr(sys, "stdlib_module_names", STDLIB_FALLBACK))
     local_modules = {p.stem for p in ROOT.rglob("*.py")}
     for py_file in sorted(ROOT.rglob("*.py")):
         if ".git" in py_file.parts:
@@ -242,6 +295,7 @@ def main() -> int:
     budget = check_skill_budget(skill_text)
     check_links_and_references(skill_text)
     pattern_count = check_patterns()
+    check_stated_pattern_counts(pattern_count)
     check_manifests_and_versions(meta)
     check_license()
     check_stdlib_and_hygiene()
