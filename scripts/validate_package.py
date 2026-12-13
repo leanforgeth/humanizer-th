@@ -20,9 +20,10 @@ FORBIDDEN_TOP_YAML_KEYS = {"allowed-tools", "version", "compatibility"}
 # stdlib module the repo imports today (tarfile included) plus common safe ones.
 STDLIB_FALLBACK = frozenset(
     """
-    __future__ argparse ast collections dataclasses difflib enum functools hashlib io
-    itertools json os pathlib re shutil string subprocess sys tarfile tempfile textwrap
-    typing unicodedata unittest zipfile
+    __future__ argparse ast collections contextlib copy dataclasses datetime difflib
+    enum functools glob hashlib io itertools json locale os pathlib platform re shutil
+    stat string subprocess sys tarfile tempfile textwrap time typing unicodedata
+    unittest warnings zipfile
     """.split()
 )
 
@@ -35,7 +36,7 @@ PATTERN_COUNT_SOURCES = (
         (r"(?m)^#.*?\((\d+)\s*ข้อ\)",),
     ),
     ("README.md", (r"(?m)^#.*?\((\d+)\s+Patterns?\)",)),
-    ("README.th.md", (r"\((\d+)\s*ข้อ\)", r"รูปแบบทั้งหมด\s*(\d+)\s*ข้อ")),
+    ("README.th.md", (r"(?m)^#.*?\((\d+)\s*ข้อ\)", r"รูปแบบทั้งหมด\s*(\d+)\s*ข้อ")),
     ("tests/README.md", (r"1\.\.(\d+)",)),
 )
 

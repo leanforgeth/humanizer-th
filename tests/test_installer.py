@@ -352,17 +352,70 @@ class TestInstaller(unittest.TestCase):
             CLAUDE_CONFIG_DIR="relative/claude",
             CODEX_HOME="relative/codex",
         )
-        self.run_cli("--global", "--copy", "--agent", "opencode", "claude-code", "codex", env=env)
+        proc = self.run_cli(
+            "--global", "--copy", "--agent", "opencode", "claude-code", "codex", env=env
+        )
         self.assert_payload(self.home / ".config" / "opencode" / "skills" / "humanizer-th")
         self.assert_payload(self.home / ".claude" / "skills" / "humanizer-th")
         # codex has no usable override, so it keeps the shared ~/.agents/skills location.
         self.assert_payload(self.home / ".agents" / "skills" / "humanizer-th")
+        for line in (
+            f"Warning: ignoring relative XDG_CONFIG_HOME=relative/config; "
+            f"using {self.home / '.config'}",
+            f"Warning: ignoring relative CLAUDE_CONFIG_DIR=relative/claude; "
+            f"using {self.home / '.claude'}",
+            f"Warning: ignoring relative CODEX_HOME=relative/codex; "
+            f"using {self.home / '.agents' / 'skills'}",
+        ):
+            self.assertIn(line, proc.stderr)
+            self.assertEqual(proc.stderr.count(line), 1, f"warning repeated: {line}")
+
+    def test_copy_creates_no_pycache_dirs(self) -> None:
+        # Copy the package so bytecode can be planted in a throwaway checkout.
+        package = self.tmp / "package"
+        shutil.copytree(ROOT / "bin", package / "bin")
+        shutil.copytree(SOURCE_SKILL_DIR, package / "skills" / "humanizer-th")
+        cache = package / "skills" / "humanizer-th" / "scripts" / "__pycache__"
+        cache.mkdir()
+        (cache / "check_structure.cpython-39.pyc").write_bytes(b"\x00\x01")
+        proc = subprocess.run(
+            [NODE, str(package / "bin" / "humanizer-th.mjs"), "--project", "--copy", "--agent", "agents"],
+            cwd=str(self.project),
+            env=self.env,
+            text=True,
+            capture_output=True,
+            timeout=120,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        installed = self.project / ".agents" / "skills" / "humanizer-th"
+        self.assert_payload(installed)
+        self.assertFalse((installed / "scripts" / "__pycache__").exists())
+        self.assertEqual([p for p in installed.rglob("__pycache__")], [])
 
 
 class TestValidatorPython39Fallback(unittest.TestCase):
     def test_fallback_exists_and_is_a_frozenset(self) -> None:
         self.assertIsInstance(validate_package.STDLIB_FALLBACK, frozenset)
-        for name in ("argparse", "ast", "json", "os", "pathlib", "re", "sys", "unittest", "__future__"):
+        for name in (
+            "argparse",
+            "ast",
+            "contextlib",
+            "copy",
+            "datetime",
+            "glob",
+            "json",
+            "locale",
+            "os",
+            "pathlib",
+            "platform",
+            "re",
+            "stat",
+            "sys",
+            "time",
+            "unittest",
+            "warnings",
+            "__future__",
+        ):
             self.assertIn(name, validate_package.STDLIB_FALLBACK)
 
     def test_fallback_covers_every_repo_import(self) -> None:

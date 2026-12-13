@@ -24,6 +24,8 @@ const SOURCE_SKILL_DIR = path.join(REPO_ROOT, "skills", SKILL_NAME);
  */
 const FORMERLY_SHIPPED = new Set([]);
 
+const warnedEnv = new Set();
+
 const SUPPORTED_AGENTS = [
   "agents",
   "codex",
@@ -45,17 +47,20 @@ function homeDir(isGlobal) {
   return home;
 }
 
-function absoluteEnv(name) {
+function absoluteEnv(name, fallback) {
   const value = process.env[name];
-  return value && path.isAbsolute(value) ? value : null;
+  if (!value) return null;
+  if (path.isAbsolute(value)) return value;
+  // resolveAgentBase runs once per agent; say this once per process, not seven times.
+  if (!warnedEnv.has(name)) {
+    warnedEnv.add(name);
+    console.error(`Warning: ignoring relative ${name}=${value}; using ${fallback}`);
+  }
+  return null;
 }
 
 function resolveAgentBase(agent, isGlobal, cwd) {
   const home = homeDir(isGlobal);
-  const xdgConfig = absoluteEnv("XDG_CONFIG_HOME") || path.join(home, ".config");
-  const claudeDir = absoluteEnv("CLAUDE_CONFIG_DIR") || path.join(home, ".claude");
-  const codexOverride = absoluteEnv("CODEX_HOME");
-  const codexDir = codexOverride || path.join(home, ".codex");
 
   if (!isGlobal) {
     switch (agent) {
@@ -77,6 +82,12 @@ function resolveAgentBase(agent, isGlobal, cwd) {
   }
 
   // Global paths aligned with skills@1.10.1
+  const xdgConfig = absoluteEnv("XDG_CONFIG_HOME", path.join(home, ".config")) || path.join(home, ".config");
+  const claudeDir =
+    absoluteEnv("CLAUDE_CONFIG_DIR", path.join(home, ".claude")) || path.join(home, ".claude");
+  const codexOverride = absoluteEnv("CODEX_HOME", path.join(home, ".agents", "skills"));
+  const codexDir = codexOverride || path.join(home, ".codex");
+
   switch (agent) {
     case "agents":
       return path.join(home, ".agents", "skills");
@@ -219,7 +230,8 @@ function listFiles(root, prefix = "") {
 function copyCleanDir(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    if (isArtifact(entry.name)) continue;
+    // Skip bytecode caches outright: copying them would only create empty dirs.
+    if (entry.name === "__pycache__" || isArtifact(entry.name)) continue;
     const s = path.join(src, entry.name);
     const d = path.join(dest, entry.name);
     if (entry.isDirectory()) {
@@ -233,8 +245,9 @@ function copyCleanDir(src, dest) {
 }
 
 /**
- * Packaging artifacts that never count as content. Inside __pycache__ only *.pyc files are
- * Python bytecode, so anything else that lands there is real content and must be kept.
+ * Packaging artifacts that never count as content: .DS_Store and *.pyc bytecode anywhere.
+ * In the guard walk, only *.pyc is skipped inside __pycache__, so any other file there is
+ * real content and must be kept.
  */
 function isArtifact(name) {
   return name === ".DS_Store" || name.endsWith(".pyc");

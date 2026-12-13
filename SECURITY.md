@@ -27,7 +27,8 @@ reproduction you can share. Expect an initial reply within a few days.
 - **Scripts are stdlib and mostly read-only**: the Python scripts use the standard library
   only. The skill's bundled scripts (`check_structure.py`, `scan_thai_slop.py`) only read
   and report, while `scripts/export_gemini_skill.py` writes
-  `dist/humanizer-th-gemini-skill.zip` when run without `--check`.
+  `dist/humanizer-th-gemini-skill.zip` by default (or to `--output`) when run without
+  `--check`.
 
 Out of scope: the quality of the edited prose itself, and third-party installers such as
 `npx skills`, which are maintained by other projects.
