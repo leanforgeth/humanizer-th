@@ -361,7 +361,33 @@ function guardTargets(targetDirs, opts, action) {
   }
 }
 
-function removeLinksTo(removedPaths, opts, scopeLabel) {
+/**
+ * Canonical absolute path of an entry: realpath of its parent plus its own basename.
+ * Resolving only the parent keeps a symlink's identity when the entry itself is a link.
+ */
+function canonicalEntry(target) {
+  const resolved = path.resolve(target);
+  try {
+    return path.join(fs.realpathSync(path.dirname(resolved)), path.basename(resolved));
+  } catch {
+    return resolved;
+  }
+}
+
+/** Where a symlink points, resolved through the real paths of its own and destination's parents. */
+function linkDestination(link) {
+  const raw = fs.readlinkSync(link);
+  let parent = path.dirname(path.resolve(link));
+  try {
+    parent = fs.realpathSync(parent);
+  } catch {
+    // keep the unresolved parent
+  }
+  return canonicalEntry(path.resolve(parent, raw));
+}
+
+function agentSkillLinks(opts) {
+  const links = [];
   const seen = new Set();
   for (const agent of SUPPORTED_AGENTS) {
     let base;
@@ -371,13 +397,21 @@ function removeLinksTo(removedPaths, opts, scopeLabel) {
       continue;
     }
     const link = path.join(base, SKILL_NAME);
-    if (seen.has(link) || !isSymlink(link)) continue;
+    if (seen.has(link)) continue;
     seen.add(link);
+    links.push({ agent, link });
+  }
+  return links;
+}
+
+function removeLinksTo(removedRealPaths, opts, scopeLabel) {
+  const candidates = agentSkillLinks(opts);
+  for (const { agent, link } of candidates) {
+    if (!isSymlink(link)) continue;
     let pointsToRemoved = false;
     try {
-      const raw = fs.readlinkSync(link);
-      const destination = path.resolve(path.dirname(link), raw);
-      pointsToRemoved = removedPaths.some(
+      const destination = linkDestination(link);
+      pointsToRemoved = removedRealPaths.some(
         (removed) => destination === removed || destination.startsWith(removed + path.sep)
       );
     } catch {
@@ -385,15 +419,23 @@ function removeLinksTo(removedPaths, opts, scopeLabel) {
     }
     if (!pointsToRemoved) continue;
     if (opts.dryRun) {
-      console.log(`[dry-run] remove dangling link (${scopeLabel}/${agent}): ${link}`);
+      console.log(`[dry-run] remove link to removed copy (${scopeLabel}/${agent}): ${link}`);
       continue;
     }
     try {
       fs.unlinkSync(link);
-      console.log(`Removed dangling link (${scopeLabel}/${agent}): ${link}`);
+      console.log(`Removed link to removed copy (${scopeLabel}/${agent}): ${link}`);
     } catch (err) {
       console.error(`Warning: could not remove link ${link}: ${err.code || err.message}`);
     }
+  }
+
+  // Anything still pointing at a removed copy is a broken install; say so instead of
+  // leaving the user to discover it later.
+  for (const { link } of candidates) {
+    if (!isSymlink(link)) continue;
+    if (fs.existsSync(link)) continue;
+    console.error(`Warning: dangling link not removed: ${link}`);
   }
 }
 
@@ -440,14 +482,14 @@ function main() {
 
   if (opts.uninstall) {
     guardTargets(targetDirs, opts, "uninstall");
-    const removedPaths = [];
+    const removedRealPaths = [];
     for (const { agent, target } of targetDirs) {
       const state = inspectTarget(target);
       if (!state.exists) {
         console.log(`not installed: ${target}`);
         continue;
       }
-      removedPaths.push(path.resolve(target));
+      removedRealPaths.push(canonicalEntry(target));
       if (opts.dryRun) {
         console.log(`[dry-run] uninstall (${scopeLabel}/${agent}): ${target}`);
       } else {
@@ -455,8 +497,8 @@ function main() {
         console.log(`Removed (${scopeLabel}/${agent}): ${target}`);
       }
     }
-    if (removedPaths.length > 0) {
-      removeLinksTo(removedPaths, opts, scopeLabel);
+    if (removedRealPaths.length > 0) {
+      removeLinksTo(removedRealPaths, opts, scopeLabel);
     }
     return;
   }
