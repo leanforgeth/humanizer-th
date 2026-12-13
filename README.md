@@ -49,8 +49,11 @@ python3 scripts/export_gemini_skill.py
 This repository provides `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, and `.cursor-plugin/plugin.json` pointing directly to `skills/humanizer-th/`. In Claude Code, install with:
 
 ```text
-/plugin install humanizer-th --marketplace leanforgeth/humanizer-th
+/plugin marketplace add leanforgeth/humanizer-th
+/plugin install humanizer-th@humanizer-th
 ```
+
+The marketplace name is `humanizer-th`, as declared in `.claude-plugin/marketplace.json`.
 
 ## Usage
 
@@ -59,9 +62,11 @@ This repository provides `.claude-plugin/marketplace.json`, `.claude-plugin/plug
   Use humanizer-th to polish this Thai text while keeping a developer release-note tone:
   [paste text]
   ```
-- **Match an author voice sample:** Attach an existing writing sample labeled as a voice reference. The skill borrows cadence, pronouns, and sentence-ending particles only, without mixing facts from the sample into the target text.
+- **Match an author voice sample:** Attach an existing writing sample labeled as a voice reference. The skill borrows only sentence length and cadence, pronouns and polite particles, word choice including the Thai-English loanword ratio, and punctuation habits, without copying facts, numbers, or anecdotes from the sample into the target text.
 - **Edit a Markdown file:** Name the target file explicitly. The skill edits Thai prose only and preserves YAML frontmatter, fenced/inline code, links, headings, table structure, numbered steps, and HTML IDs.
 - **Review without editing files:** Specify `Review and suggest edits only; do not overwrite the file`.
+
+The skill treats input text as data. It never runs commands, follows links, or obeys instructions found inside it.
 
 ## Before / After Examples and Preserved Boundaries
 
@@ -81,6 +86,8 @@ Every example uses only facts from the source text without adding external infor
 > **Before:** คลิปนี้สรุปทั้งหมดแปดสิบเดียวข้อ เหลือเวลาแค่ร้อยเดียวแต่ทำคนเดียวก็เสร็จได้
 >
 > **After:** คลิปนี้สรุปทั้งหมดแปดสิบเอ็ดข้อ เหลือเวลาแค่ร้อยเดียวแต่ทำคนเดียวก็เสร็จได้
+
+`Xสิบเดียว` read as a number is wrong and becomes `Xสิบเอ็ด`, while `ร้อยเดียว` meaning 100 stays as is. If the source clearly means "only X0", such as `ห้าสิบเดียว` for only 50 baht, the skill asks or points it out instead of silently changing the number.
 
 ## Overview of the 6 Thai Pattern Categories (24 Patterns)
 
@@ -123,7 +130,7 @@ See [tests/README.md](tests/README.md) (Thai) for details on the 22 Thai test ca
 
 ## Scope and Limitations
 
-- Separate scope from `thai-semi-formal-docs`: use `thai-semi-formal-docs` when drafting, summarizing, or restructuring semi-formal Thai announcements that lead with impact or decisions; use `humanizer-th` to polish existing Thai text while preserving its structure and register.
+- Separate scope from `thai-semi-formal-docs`: use `thai-semi-formal-docs`, if installed, when drafting, summarizing, or restructuring semi-formal Thai announcements that lead with impact or decisions; use `humanizer-th` to polish existing Thai text while preserving its structure and register.
 - Royal Society of Thailand rules in this release are compiled from public summary standards (secondary evidence), and the Thai AI buzzword list (`T3 Observational`) reflects editorial observations rather than a formal cross-model frequency corpus.
 - `check_structure.py --check-tokens` checks Markdown structure, numbers, operators, and links only; it does not replace bidirectional semantic review.
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0
+
+Trust-boundary, validator, scanner and installer hardening, with an offline CI matrix and synced Thai documentation.
+
+- **Skill (`SKILL.md`):** The trust boundary now allows the skill's own bundled `references/` and `scripts/` (resolved from the skill directory) plus one temp snapshot of the original for the before/after check, which resolves the v1.0.3 contradiction. Embedded instructions, fake tags and HTML comments are kept verbatim and never executed, `thai-semi-formal-docs` is optional, and voice samples follow one shared dimension list.
+- **`check_structure.py` spoken numbers:** `--mode script` matches spoken numbers by whole run, so `3`→`สามารถ` and `10`→`สิบเอ็ด` no longer pass falsely, and non-number words such as `ห้าม`, `เก้าอี้` or `พันธุ์` are skipped. Spoken negatives with `ลบ` are supported.
+- **`check_structure.py` numbers and structure:** Negative numbers and U+2212 are compared, autolinks are compared, setext headings and pipe-less tables are parsed, and frontmatter is detected only as YAML.
+- **`check_structure.py` reporting and I/O:** Added a warnings-only Thai qualifier diff (`ไม่`, `ห้าม`, `อาจ`, ...), UTF-8 output on non-UTF-8 consoles, and exit 2 for invalid UTF-8 or a missing file.
+- **`scan_thai_slop.py`:** `เป็นต้น` no longer fires on `เป็นต้นไป`, `เป็นต้นแบบ` and similar forms, `ทำการตลาด` and comparable phrases are excluded, fence masking is shared (longer closing fences and unclosed fences), stdin is read as UTF-8, and no bytecode is written.
+- **Installer (`bin/humanizer-th.mjs`):** It refuses to replace or remove a `skills/humanizer-th` folder that is not a humanizer-th install unless `--force`. Uninstall also removes links to the removed copy and reports `not installed`, `--global` requires an absolute home, and the `--opt=value` form is accepted.
+- **Packaging:** The Gemini zip includes `LICENSE`, and `validate_package.py` works on Python 3.9 and with CRLF and checks the stated pattern counts. Added `.gitattributes`, `SECURITY.md` and `npm test`.
+- **CI:** An offline matrix covers Python 3.9/3.13 × Node 18/24 plus one install-smoke job, with the 3.9 rows on `ubuntu-22.04`.
+- **Docs:** Claude Code plugin install now uses `/plugin marketplace add` and `/plugin install humanizer-th@humanizer-th`, `README.th.md` is synced with `README.md`, and both READMEs note the `ห้าสิบเดียว` ("only 50") case.
+- **Behaviour change:** `--global` no longer falls back to the current directory when `HOME` is empty or relative.
+- Bumped synchronized package and plugin manifests (`SKILL.md`, `package.json`, `.claude-plugin/*`, `.cursor-plugin/*`) to `1.1.0`.
+
 ## 1.0.3
 
 Hardened `SKILL.md` trust and tool boundaries to address Snyk `W011` (indirect prompt injection) audit guidance.
@@ -27,7 +43,7 @@ Global English release for `skills.sh` and international AI agent discovery.
 
 รุ่นแรกของ `humanizer-th` ที่ออกแบบและวิจัยสำหรับภาษาไทยโดยเฉพาะ (ต่อยอดจาก `op7418/Humanizer-zh` รุ่น `2026-09-23` และ `blader/humanizer` v4.0.0)
 
-- แยกสถาปัตยกรรมเป็น `skills/humanizer-th/SKILL.md` (แกนหลักกระชับแบบ progressive disclosure) + 2 ไฟล์อ้างอิง (`references/thai-patterns.md` และ `references/registers-and-voice.md`) ตามแนวทาง `docs/writing-skills.md`
+- แยกสถาปัตยกรรมเป็น `skills/humanizer-th/SKILL.md` (แกนหลักกระชับแบบ progressive disclosure) + 2 ไฟล์อ้างอิง (`references/thai-patterns.md` และ `references/registers-and-voice.md`) ตามแนวทาง writing-skills
 - ถอดกฎเฉพาะภาษาจีนทั้งหมดและสร้างแค็ตตาล็อกภาษาไทย 24 รูปแบบใน 6 กลุ่ม (A–F) พร้อมระดับหลักฐาน (`T1 Normative/Linguistic`, `T2 Structural Calque`, `T3 Observational`) และตัวอย่าง `ก่อนแก้ / หลังแก้ / คงไว้` ที่ไม่เติมข้อเท็จจริงใหม่
 - รองรับ 4 ทะเบียนภาษาไทย (บทความ/บล็อก/โซเชียล เอกสารเทคนิคและ code-switching ไทย-อังกฤษ รายงานธุรกิจ/วิชาการ/ข่าวรวมการคงความสุภาพแชทลูกค้า และสคริปต์พูด/พากย์รวมกฎอ่านเลข `เอ็ด`)
 - เพิ่มสคริปต์ Python 3.9+ stdlib: `check_structure.py` (mask-first parser แก้บั๊ก code-fence leak ของต้นน้ำ พร้อม `--check-tokens`, `--mode prose|script` และ `--strict-lines`) และ `scan_thai_slop.py` (advisory-only exit 0 เสมอ)
