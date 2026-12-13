@@ -16,6 +16,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const SOURCE_SKILL_DIR = path.join(REPO_ROOT, "skills", SKILL_NAME);
 
+/**
+ * Relative skill paths that older releases shipped and that have since been removed or
+ * renamed. Maintainers: when you remove or rename a path under skills/humanizer-th/,
+ * append the old relative path here so installs from that release stay replaceable
+ * (and removable) without --force.
+ */
+const FORMERLY_SHIPPED = new Set([]);
+
 const SUPPORTED_AGENTS = [
   "agents",
   "codex",
@@ -183,7 +191,7 @@ function parseArgs(argv) {
 function listFiles(root, prefix = "") {
   const results = [];
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
-    if (entry.name === "__pycache__" || entry.name === ".DS_Store") continue;
+    if (isArtifact(entry.name)) continue;
     const rel = prefix ? path.posix.join(prefix, entry.name) : entry.name;
     const full = path.join(root, entry.name);
     if (entry.isDirectory()) {
@@ -198,7 +206,7 @@ function listFiles(root, prefix = "") {
 function copyCleanDir(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-    if (entry.name === "__pycache__" || entry.name === ".DS_Store") continue;
+    if (isArtifact(entry.name)) continue;
     const s = path.join(src, entry.name);
     const d = path.join(dest, entry.name);
     if (entry.isDirectory()) {
@@ -209,6 +217,14 @@ function copyCleanDir(src, dest) {
       fs.chmodSync(d, mode);
     }
   }
+}
+
+/**
+ * Packaging artifacts that never count as content. Inside __pycache__ only *.pyc files are
+ * Python bytecode, so anything else that lands there is real content and must be kept.
+ */
+function isArtifact(name) {
+  return name === ".DS_Store" || name.endsWith(".pyc");
 }
 
 function assertSafeTarget(target) {
@@ -301,13 +317,13 @@ function inspectTarget(target) {
   const extra = [];
   const walk = (dir, prefix) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === "__pycache__" || entry.name === ".DS_Store") continue;
+      if (isArtifact(entry.name)) continue;
       const rel = prefix ? path.posix.join(prefix, entry.name) : entry.name;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
         walk(full, rel);
       } else if (entry.isFile()) {
-        if (!shipped.has(rel)) extra.push(rel);
+        if (!shipped.has(rel) && !FORMERLY_SHIPPED.has(rel)) extra.push(rel);
       } else {
         extra.push(rel);
       }
@@ -431,13 +447,13 @@ function main() {
         console.log(`not installed: ${target}`);
         continue;
       }
+      removedPaths.push(path.resolve(target));
       if (opts.dryRun) {
         console.log(`[dry-run] uninstall (${scopeLabel}/${agent}): ${target}`);
       } else {
         removeExisting(target);
         console.log(`Removed (${scopeLabel}/${agent}): ${target}`);
       }
-      removedPaths.push(path.resolve(target));
     }
     if (removedPaths.length > 0) {
       removeLinksTo(removedPaths, opts, scopeLabel);
