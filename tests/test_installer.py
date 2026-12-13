@@ -78,11 +78,13 @@ class TestInstaller(unittest.TestCase):
 
     # helpers -------------------------------------------------------------
 
-    def run_cli(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    def run_cli(
+        self, *args: str, check: bool = True, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess:
         proc = subprocess.run(
             [NODE, str(CLI), *args],
             cwd=str(self.project),
-            env=self.env,
+            env=env or self.env,
             text=True,
             capture_output=True,
             timeout=120,
@@ -111,6 +113,13 @@ class TestInstaller(unittest.TestCase):
                 link.resolve().exists(),
                 f"broken symlink left behind: {link} -> {os.readlink(link)}",
             )
+
+    def user_dir(self, name: str = "userdir") -> Path:
+        """A directory holding user data that the installer must never touch."""
+        path = self.tmp / name
+        path.mkdir()
+        (path / "precious.txt").write_text("do not delete\n", encoding="utf-8")
+        return path
 
     def stray_install_dir(self) -> Path:
         """A humanizer-th-shaped folder holding a user file the package does not ship."""
@@ -172,7 +181,7 @@ class TestInstaller(unittest.TestCase):
         proc = self.run_cli("--global", "--uninstall", "--agent", "agents")
         self.assertFalse(lexists(canonical))
         self.assertFalse(lexists(link), "uninstall left a dangling claude-code symlink")
-        self.assertIn("Removed dangling link (global/claude-code)", proc.stdout)
+        self.assertIn("Removed link to removed copy (global/claude-code)", proc.stdout)
         self.assert_no_broken_links()
 
     def test_refuses_to_clobber_stray_notes(self) -> None:
@@ -233,6 +242,121 @@ class TestInstaller(unittest.TestCase):
         proc = self.run_cli("--help")
         self.assertIn("--force", proc.stdout)
         self.assertIn('--agent "*"', proc.stdout)
+
+    def test_install_replaces_only_the_link_to_a_user_dir(self) -> None:
+        user = self.user_dir()
+        base = self.project / ".agents" / "skills"
+        base.mkdir(parents=True)
+        target = base / "humanizer-th"
+        os.symlink(user, target, target_is_directory=True)
+        self.run_cli("--project", "--agent", "agents")
+        self.assertFalse(target.is_symlink(), "install must replace the link itself")
+        self.assert_payload(target)
+        self.assertEqual((user / "precious.txt").read_text(encoding="utf-8"), "do not delete\n")
+
+    def test_uninstall_removes_only_the_link_to_a_user_dir(self) -> None:
+        user = self.user_dir()
+        base = self.project / ".agents" / "skills"
+        base.mkdir(parents=True)
+        target = base / "humanizer-th"
+        os.symlink(user, target, target_is_directory=True)
+        proc = self.run_cli("--project", "--uninstall", "--agent", "agents")
+        self.assertFalse(lexists(target), "uninstall must remove the link itself")
+        self.assertIn("Removed (project/agents)", proc.stdout)
+        self.assertEqual((user / "precious.txt").read_text(encoding="utf-8"), "do not delete\n")
+
+    def test_uninstall_keeps_foreign_link_to_unrelated_dir(self) -> None:
+        self.run_cli("--project", "--agent", "agents", "claude-code")
+        unrelated = self.user_dir("unrelated")
+        link = self.project / ".claude" / "skills" / "humanizer-th"
+        link.unlink()
+        os.symlink(unrelated, link, target_is_directory=True)
+        proc = self.run_cli("--project", "--uninstall", "--agent", "agents")
+        self.assertTrue(link.is_symlink(), "a link to an unrelated dir must survive")
+        self.assertEqual(link.resolve(), unrelated.resolve())
+        self.assertEqual((unrelated / "precious.txt").read_text(encoding="utf-8"), "do not delete\n")
+        self.assertNotIn("dangling link not removed", proc.stderr)
+
+    def test_uninstall_removes_links_through_a_symlinked_path(self) -> None:
+        # Repro from the review: the canonical copy is reached through a symlinked path,
+        # so string comparison misses the sibling link and leaves it dangling.
+        alias = self.tmp / "alias"
+        os.symlink(self.home, alias, target_is_directory=True)
+        canonical = self.home / ".agents" / "skills" / "humanizer-th"
+        canonical.parent.mkdir(parents=True)
+        shutil.copytree(SOURCE_SKILL_DIR, canonical)
+        gemini_base = self.home / ".gemini" / "skills"
+        gemini_base.mkdir(parents=True)
+        gemini_link = gemini_base / "humanizer-th"
+        os.symlink(alias / ".agents" / "skills" / "humanizer-th", gemini_link, target_is_directory=True)
+        proc = self.run_cli("--global", "--uninstall", "--agent", "agents")
+        self.assertFalse(lexists(canonical))
+        self.assertFalse(lexists(gemini_link), "link through the alias path was not removed")
+        self.assertNotIn("dangling link not removed", proc.stderr)
+        self.assert_no_broken_links()
+
+    def test_install_replaces_older_intact_install_missing_a_file(self) -> None:
+        target = self.project / ".agents" / "skills" / "humanizer-th"
+        shutil.copytree(SOURCE_SKILL_DIR, target)
+        (target / "references" / "registers-and-voice.md").unlink()
+        (target / "references" / ".DS_Store").write_bytes(b"\x00\x01")
+        proc = self.run_cli("--project", "--agent", "agents")
+        self.assert_payload(target)
+        self.assertNotIn("--force", proc.stderr)
+
+    def test_install_refuses_nested_symlink_and_force_keeps_outside_file(self) -> None:
+        target = self.project / ".agents" / "skills" / "humanizer-th"
+        shutil.copytree(SOURCE_SKILL_DIR, target)
+        outside = self.tmp / "outside.txt"
+        outside.write_text("outside\n", encoding="utf-8")
+        os.symlink(outside, target / "linked-note.txt")
+        proc = self.run_cli("--project", "--agent", "agents", check=False)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("refusing to install", proc.stderr)
+        self.assertIn("linked-note.txt", proc.stderr)
+        self.assertTrue((target / "linked-note.txt").is_symlink())
+        self.run_cli("--project", "--agent", "agents", "--force")
+        self.assert_payload(target)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "outside\n")
+
+    def test_pycache_holding_extra_file_is_guarded(self) -> None:
+        target = self.project / ".agents" / "skills" / "humanizer-th"
+        shutil.copytree(SOURCE_SKILL_DIR, target)
+        cache = target / "scripts" / "__pycache__"
+        cache.mkdir()
+        (cache / "notes.txt").write_text("my notes\n", encoding="utf-8")
+        proc = self.run_cli("--project", "--agent", "agents", check=False)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("__pycache__/notes.txt", proc.stderr)
+        self.assertEqual((cache / "notes.txt").read_text(encoding="utf-8"), "my notes\n")
+
+    def test_pycache_bytecode_does_not_block_install(self) -> None:
+        target = self.project / ".agents" / "skills" / "humanizer-th"
+        shutil.copytree(SOURCE_SKILL_DIR, target)
+        cache = target / "scripts" / "__pycache__"
+        cache.mkdir()
+        (cache / "check_structure.cpython-39.pyc").write_bytes(b"\x00\x01")
+        self.run_cli("--project", "--agent", "agents")
+        self.assert_payload(target)
+
+    def test_global_requires_absolute_home(self) -> None:
+        env = dict(self.env, HOME="", USERPROFILE="")
+        proc = self.run_cli("--global", "--agent", "agents", check=False, env=env)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("cannot determine an absolute home directory; set HOME", proc.stderr)
+
+    def test_relative_env_overrides_are_ignored(self) -> None:
+        env = dict(
+            self.env,
+            XDG_CONFIG_HOME="relative/config",
+            CLAUDE_CONFIG_DIR="relative/claude",
+            CODEX_HOME="relative/codex",
+        )
+        self.run_cli("--global", "--copy", "--agent", "opencode", "claude-code", "codex", env=env)
+        self.assert_payload(self.home / ".config" / "opencode" / "skills" / "humanizer-th")
+        self.assert_payload(self.home / ".claude" / "skills" / "humanizer-th")
+        # codex has no usable override, so it keeps the shared ~/.agents/skills location.
+        self.assert_payload(self.home / ".agents" / "skills" / "humanizer-th")
 
 
 class TestValidatorPython39Fallback(unittest.TestCase):
@@ -337,7 +461,31 @@ class TestStatedPatternCounts(unittest.TestCase):
         validate_package.check_stated_pattern_counts(24, root=self.root)
 
     def test_real_repo_counts_match(self) -> None:
-        validate_package.check_stated_pattern_counts(24, root=ROOT)
+        validate_package.check_stated_pattern_counts(validate_package.check_patterns(), root=ROOT)
+
+    def test_every_doc_states_the_computed_count(self) -> None:
+        count = validate_package.check_patterns()
+        checked: dict[str, list[int]] = {}
+        for rel, patterns in validate_package.PATTERN_COUNT_SOURCES:
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            stated = validate_package.stated_pattern_counts(text, patterns)
+            self.assertTrue(stated, f"{rel} no longer matches its pattern-count regexes")
+            self.assertEqual(
+                set(stated), {count}, f"{rel} matched {stated}, expected the computed {count}"
+            )
+            checked[rel] = sorted(set(stated))
+        self.assertEqual(
+            sorted(checked),
+            sorted(
+                [
+                    "skills/humanizer-th/references/thai-patterns.md",
+                    "README.md",
+                    "README.th.md",
+                    "tests/README.md",
+                ]
+            ),
+            "all four docs must be checked",
+        )
 
 
 if __name__ == "__main__":
