@@ -14,6 +14,17 @@ from pathlib import Path
 import re
 import sys
 
+# Shared line-by-line fenced-code masking so both bundled tools agree on what is code.
+# The module sits next to this script, so no extra import path is needed. Bytecode is
+# disabled first: a scripts/__pycache__ directory fails validate_package and pollutes
+# installed skill directories.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from check_structure import mask_fenced_code  # noqa: E402
+
+YAML_KEY_RE = re.compile(r"^[A-Za-z_][\w-]*:")
+
 # Advisory rule specification:
 # (rule_id, signal_level, evidence_tier, regex, why, keep_when)
 RULES: list[tuple[str, str, str, re.Pattern[str], str, str]] = [
@@ -22,7 +33,7 @@ RULES: list[tuple[str, str, str, re.Pattern[str], str, str]] = [
         "ORST_DOUBLE_EXEMPLIFY_PEN_TON",
         "high_signal",
         "T1_normative",
-        re.compile(r"เช่น[^\n.!?]{1,80}?เป็นต้น"),
+        re.compile(r"เช่น[^\n.!?]{1,80}?เป็นต้น(?!ไป|แบบ|เหตุ|ทุน|ตอ|กำเนิด|น้ำ)"),
         "ใช้ 'เช่น ... เป็นต้น' ซ้ำซ้อนตามหลักราชบัณฑิตยสภา",
         "คงไว้เมื่ออยู่ในคำพูดอ้างอิงตรงหรือการยกตัวอย่างข้อผิดพลาดเพื่ออธิบาย",
     ),
@@ -46,7 +57,7 @@ RULES: list[tuple[str, str, str, re.Pattern[str], str, str]] = [
         "ORST_DAI_KAE_ETC",
         "high_signal",
         "T1_normative",
-        re.compile(r"ได้แก่[^\n.!?]{1,80}?(?:ฯลฯ|เป็นต้น)"),
+        re.compile(r"ได้แก่[^\n.!?]{1,80}?(?:ฯลฯ|เป็นต้น(?!ไป|แบบ|เหตุ|ทุน|ตอ|กำเนิด|น้ำ))"),
         "ไม่ใช้ 'ฯลฯ' หรือ 'เป็นต้น' ต่อท้าย 'ได้แก่' ซึ่งใช้แจกแจงครบชุด",
         "คงไว้เฉพาะในคำพูดอ้างอิงตรง",
     ),
@@ -109,7 +120,7 @@ RULES: list[tuple[str, str, str, re.Pattern[str], str, str]] = [
         "PERIPHRASTIC_VERB_WRAPPER",
         "context_clue",
         "T1_normative",
-        re.compile(r"(?<!ผู้)(?<!วัน)(?<!เวลา)(?<!ที่)ทำการ(?!บ้าน|แทน|ค้า|งาน)|(?<!ผู้)ดำเนินการ(?=[ก-ฮ])"),
+        re.compile(r"(?<!ผู้)(?<!วัน)(?<!เวลา)(?<!ที่)ทำการ(?!บ้าน|แทน|ค้า|งาน|ตลาด|เกษตร|ประมง)|(?<!ผู้)ดำเนินการ(?=[ก-ฮ])"),
         "กริยาฟุ่มเฟือยแบบแปลทับ ('ทำการ/ดำเนินการ + กริยา') อาจใช้กริยาตรงแทนได้",
         "คงไว้ในขั้นตอนราชการ/กฎหมาย หรือเมื่อกริยาเดิมสื่อความไม่ครบ",
     ),
@@ -156,28 +167,53 @@ RULES: list[tuple[str, str, str, re.Pattern[str], str, str]] = [
 ]
 
 
+def _blank_like(match: re.Match[str]) -> str:
+    return "".join("\n" if ch == "\n" else " " for ch in match.group(0))
+
+
+def _frontmatter_match(text: str) -> re.Match[str] | None:
+    """Return the leading frontmatter block only when it really is YAML.
+
+    A document can open with a '---' horizontal rule; the block is frontmatter only
+    when its first non-empty line looks like a YAML 'key:' line.
+    """
+    match = re.match(r"\A---\n(.*?\n)(?:---|\.\.\.)(?=\n|\Z)", text, re.S)
+    if match is None:
+        return None
+    first_line = next((line for line in match.group(1).splitlines() if line.strip()), "")
+    if YAML_KEY_RE.match(first_line) is None:
+        return None
+    return match
+
+
 def _mask_protected(text: str) -> str:
     """Replace frontmatter, fenced code, inline code, URLs, and direct quotes with spaces preserving newlines."""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
 
-    def _blank(match: re.Match[str]) -> str:
-        s = match.group(0)
-        return "".join("\n" if ch == "\n" else " " for ch in s)
-
-    # Frontmatter
-    normalized = re.sub(r"\A---\n.*?\n(?:---|\.\.\.)(?=\n|\Z)", _blank, normalized, flags=re.S)
-    # Fenced code blocks (``` or ~~~)
-    normalized = re.sub(r"(?ms)^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n.*?^[ \t]{0,3}\1[ \t]*$", _blank, normalized)
+    # Frontmatter (only when it is real YAML)
+    frontmatter = _frontmatter_match(normalized)
+    if frontmatter is not None:
+        normalized = (
+            normalized[: frontmatter.start()]
+            + _blank_like(frontmatter)
+            + normalized[frontmatter.end() :]
+        )
+    # Fenced code blocks (``` or ~~~), same state machine as check_structure.py
+    _, normalized = mask_fenced_code(normalized)
     # HTML comments
-    normalized = re.sub(r"<!--.*?-->", _blank, normalized, flags=re.S)
+    normalized = re.sub(r"<!--.*?-->", _blank_like, normalized, flags=re.S)
     # Inline code
-    normalized = re.sub(r"`[^`\n]+`", _blank, normalized)
+    normalized = re.sub(r"`[^`\n]+`", _blank_like, normalized)
     # URLs
-    normalized = re.sub(r"https?://[^\s<>)\]]+", _blank, normalized)
+    normalized = re.sub(r"https?://[^\s<>)\]]+", _blank_like, normalized)
     # Direct quotations (ASCII double, curly double, curly single, CJK corner quotes)
-    normalized = re.sub(r'"[^"\n]{2,300}"|“[^”\n]{2,300}”|‘[^’\n]{2,300}’|「[^」\n]{2,300}」', _blank, normalized)
+    normalized = re.sub(
+        r'"[^"\n]{2,300}"|“[^”\n]{2,300}”|‘[^’\n]{2,300}’|「[^」\n]{2,300}」',
+        _blank_like,
+        normalized,
+    )
     # Single-quoted Thai/English direct quotes preceded by whitespace/start
-    normalized = re.sub(r"(?:(?<=^)|(?<=\s))'[^'\n]{2,300}'", _blank, normalized)
+    normalized = re.sub(r"(?:(?<=^)|(?<=\s))'[^'\n]{2,300}'", _blank_like, normalized)
     return normalized
 
 
@@ -279,19 +315,51 @@ def scan_text(text: str) -> dict[str, object]:
     }
 
 
+def _configure_console() -> None:
+    """Force UTF-8 on stdout/stderr so Thai output never crashes on a legacy console."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8")
+        except (ValueError, OSError):
+            pass
+
+
+def _one_line(exc: BaseException) -> str:
+    return str(exc).replace("\n", " ").replace("\r", " ")
+
+
+def _read_stdin() -> str:
+    buffer = getattr(sys.stdin, "buffer", None)
+    if buffer is None:
+        return sys.stdin.read()
+    return buffer.read().decode("utf-8-sig")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_console()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path, help="Thai text or Markdown file to scan (use '-' for stdin)")
     parser.add_argument("--json", action="store_true", help="Print machine-readable JSON output")
     args = parser.parse_args(argv)
 
     if str(args.path) == "-":
-        text = sys.stdin.read()
+        try:
+            text = _read_stdin()
+        except (UnicodeDecodeError, OSError) as exc:
+            print(f"Error: cannot read stdin as UTF-8: {_one_line(exc)}", file=sys.stderr)
+            return 2
     else:
         if not args.path.is_file():
             print(f"Error: file not found: {args.path}", file=sys.stderr)
             return 2
-        text = args.path.read_text(encoding="utf-8")
+        try:
+            text = args.path.read_text(encoding="utf-8-sig")
+        except (UnicodeDecodeError, OSError) as exc:
+            print(f"Error: cannot read {args.path}: {_one_line(exc)}", file=sys.stderr)
+            return 2
 
     result = scan_text(text)
     if args.json:
