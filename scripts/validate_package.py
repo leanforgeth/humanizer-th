@@ -16,16 +16,27 @@ PATTERNS_MD = SKILL_DIR / "references" / "thai-patterns.md"
 ALLOWED_TOP_YAML_KEYS = {"name", "description", "license", "metadata"}
 FORBIDDEN_TOP_YAML_KEYS = {"allowed-tools", "version", "compatibility"}
 
+# Python 3.10+ exposes sys.stdlib_module_names; 3.9 does not. The fallback lists every
+# stdlib module the repo imports today (tarfile included) plus common safe ones.
+STDLIB_FALLBACK = frozenset(
+    """
+    __future__ argparse ast collections dataclasses difflib enum functools hashlib io
+    itertools json os pathlib re shutil string subprocess sys tarfile tempfile textwrap
+    typing unicodedata unittest zipfile
+    """.split()
+)
+
 
 def fail(msg: str) -> None:
     raise SystemExit(f"VALIDATION FAILED: {msg}")
 
 
 def parse_frontmatter(text: str) -> tuple[str, dict[str, str]]:
-    m = re.match(r"\A---\n(.*?)\n---\n", text, re.S)
+    # Accept both LF and CRLF line endings (Windows checkouts, .gitattributes eol=lf aside).
+    m = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|\Z)", text, re.S)
     if not m:
         fail("SKILL.md must start with YAML frontmatter delimited by ---")
-    fm = m.group(1)
+    fm = m.group(1).replace("\r\n", "\n")
     top_keys: list[str] = []
     for line in fm.splitlines():
         km = re.match(r"^([A-Za-z0-9_-]+):", line)
@@ -203,7 +214,8 @@ def check_stdlib_and_hygiene() -> None:
         fail(f"Clean stray artifacts from repo: {bad_artifacts}")
 
     # Python stdlib-only AST audit (allow local test/script sibling imports inside tests/)
-    stdlib = set(sys.stdlib_module_names)
+    # Python 3.9 has no sys.stdlib_module_names; fall back to a curated set.
+    stdlib = set(getattr(sys, "stdlib_module_names", STDLIB_FALLBACK))
     local_modules = {p.stem for p in ROOT.rglob("*.py")}
     for py_file in sorted(ROOT.rglob("*.py")):
         if ".git" in py_file.parts:
