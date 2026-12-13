@@ -21,7 +21,10 @@ FIXED_TIME = (2026, 1, 1, 0, 0, 0)
 
 
 def collect_entries() -> list[tuple[str, Path]]:
-    entries: list[tuple[str, Path]] = [("SKILL.md", SKILL_DIR / "SKILL.md")]
+    entries: list[tuple[str, Path]] = [
+        ("SKILL.md", SKILL_DIR / "SKILL.md"),
+        ("LICENSE", SKILL_DIR / "LICENSE"),
+    ]
     ref_dir = SKILL_DIR / "references"
     for ref in sorted(ref_dir.glob("*.md")):
         entries.append((f"references/{ref.name}", ref))
