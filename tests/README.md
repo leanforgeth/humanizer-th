@@ -14,6 +14,11 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/install_smoke.py
 - `validate_package.py`: ตรวจ YAML frontmatter ความยาว `SKILL.md` (`description` < 260 ตัวอักษรและมี `Use when`, dual-metric `≤ 1,400` คำและ `≤ 12 KB`) ลิงก์ภายใน ลำดับเลขแพตเทิร์น `1..24` เวอร์ชันตรงกันทุก manifest ไฟล์ `LICENSE` ตรงไบต์ และ AST stdlib-only
 - `test_humanizer_th.py`: ทดสอบ `check_structure.py` (positive + negative controls ทุกส่วนที่คุ้มครอง รวม `--check-tokens`, `--strict-lines` และ `--mode script`), `scan_thai_slop.py` (ตรวจจับ `high_signal` พร้อม negative controls 6 ทะเบียนภาษาไทยที่บังคับ `high_signal == 0`), `export_gemini_skill.py --check` และโครงสร้าง `cases.json`
 - `install_smoke.py`: รันใน `TemporaryDirectory` แยกจาก `HOME` จริง ทดสอบทั้ง `npx --yes skills@1.10.1 add` (global และ project สำหรับ `codex`, `claude-code`, `antigravity`) และ `npm pack` + `bin/humanizer-th.mjs` (`--project`, `--global`, `--copy`, `--dry-run`, `--list`, `--uninstall`)
+- `test_installer.py`: ทดสอบ `bin/humanizer-th.mjs` แบบออฟไลน์ด้วย `HOME` ชั่วคราว ไม่แตะ `HOME` จริงและไม่ต่อเครือข่าย
+
+### เมทริกซ์ CI
+
+เวิร์กโฟลว์ `.github/workflows/validate.yml` รัน `validate_package.py`, `export_gemini_skill.py --check` และ unittest บนเมทริกซ์ Python 3.9 กับ 3.13 คูณ Node 18 กับ 24 (4 ชุด) และมีงาน install-smoke แยกอีก 1 งานที่รัน `tests/install_smoke.py`
 
 ## 2. การตรวจขอบเขตความหมาย 22 กรณี (`tests/fixtures/cases.json`)
 
