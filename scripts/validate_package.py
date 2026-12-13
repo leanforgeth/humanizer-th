@@ -27,14 +27,16 @@ STDLIB_FALLBACK = frozenset(
 )
 
 # Each entry: repo-relative file and the tolerant regexes stating the total pattern count.
+# Bare "(\d+) ข้อ" / "(\d+) รูปแบบ" forms are deliberately absent: they match unrelated
+# numbers. Where the count sits in a heading, the pattern is anchored to heading lines.
 PATTERN_COUNT_SOURCES = (
     (
         "skills/humanizer-th/references/thai-patterns.md",
-        (r"\((\d+)\s*ข้อ\)", r"รูปแบบทั้ง\s*(\d+)\s*ข้อ"),
+        (r"(?m)^#.*?\((\d+)\s*ข้อ\)",),
     ),
-    ("README.md", (r"(\d+)\s+Patterns?\b",)),
-    ("README.th.md", (r"\((\d+)\s*ข้อ\)", r"รูปแบบทั้งหมด\s*(\d+)\s*ข้อ", r"(\d+)\s*รูปแบบ")),
-    ("tests/README.md", (r"1\.\.(\d+)", r"(\d+)\s*ข้อ")),
+    ("README.md", (r"(?m)^#.*?\((\d+)\s+Patterns?\)",)),
+    ("README.th.md", (r"\((\d+)\s*ข้อ\)", r"รูปแบบทั้งหมด\s*(\d+)\s*ข้อ")),
+    ("tests/README.md", (r"1\.\.(\d+)",)),
 )
 
 
