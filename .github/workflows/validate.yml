@@ -17,8 +17,7 @@ jobs:
         python-version: ["3.9", "3.13"]
         node-version: ["18", "24"]
         include:
-          # actions/setup-python ships no CPython 3.9 build for Ubuntu 26.04
-          # (ubuntu-latest), so only the 3.9 rows stay on ubuntu-22.04.
+          # pinned because setup-python has no 3.9 build for the current ubuntu-latest image; drop the 3.9 rows when ubuntu-22.04 runners retire
           - python-version: "3.9"
             os: ubuntu-22.04
     env:
