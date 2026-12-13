@@ -22,6 +22,61 @@ THAI_PLACES = ["", "สิบ", "ร้อย", "พัน", "หมื่น", 
 # High-precision spoken-script mechanical error: tens >= 20 followed by เดียว/หนึ่ง
 SPOKEN_ET_ERROR_RE = re.compile(r"(?:ยี่|สาม|สี่|ห้า|หก|เจ็ด|แปด|เก้า)สิบ(?:เดียว|หนึ่ง)")
 
+# Words that make up a Thai spoken number. Alternation is longest-first so that a
+# maximal run (e.g. 'แปดสิบเอ็ด') is never split into shorter number words.
+THAI_NUMBER_WORDS = (
+    "ศูนย์",
+    "หนึ่ง",
+    "สอง",
+    "สาม",
+    "สี่",
+    "ห้า",
+    "หก",
+    "เจ็ด",
+    "แปด",
+    "เก้า",
+    "สิบ",
+    "ยี่",
+    "เอ็ด",
+    "ร้อย",
+    "พัน",
+    "หมื่น",
+    "แสน",
+    "ล้าน",
+)
+
+SPOKEN_NUMBER_RUN_RE = re.compile(
+    "(?:" + "|".join(sorted(THAI_NUMBER_WORDS, key=len, reverse=True)) + ")+"
+)
+
+# Dependent Thai marks that cannot start a new word. A number-word match directly
+# followed by one is only a prefix of a longer word (สาม in สามารถ, สาม in สามี).
+THAI_WORD_CONTINUATION_RE = re.compile(r"[\u0E30-\u0E3A\u0E45\u0E47-\u0E4E]")
+
+# Row delimiter of a Markdown pipe table, e.g. '--- | ---' or '| :--- | ---: |'
+TABLE_DELIMITER_ROW_RE = re.compile(
+    r"\A\|?[ \t]*:?-{3,}:?[ \t]*(?:\|[ \t]*:?-{3,}:?[ \t]*)+\|?\Z"
+)
+
+SETEXT_UNDERLINE_RE = re.compile(r"\A[ \t]{0,3}(=+|-+)[ \t]*\Z")
+
+YAML_KEY_RE = re.compile(r"^[A-Za-z_][\w-]*:")
+
+# Conservative Thai qualifiers: presence changes meaning, so a count drift is worth a
+# human-review warning even though it never fails the check.
+THAI_QUALIFIERS = (
+    "ไม่",
+    "ห้าม",
+    "ยังไม่",
+    "อาจ",
+    "น่าจะ",
+    "เกิน",
+    "ตั้งแต่",
+    "ภายใน",
+    "ก่อน",
+    "อย่างน้อย",
+)
+
 
 def int_to_thai_spoken(n: int) -> list[str]:
     """Return standard Royal Society Thai spoken word variants for 0 <= n <= 999999."""
@@ -66,14 +121,27 @@ def int_to_thai_spoken(n: int) -> list[str]:
 
 
 def _extract_frontmatter(text: str) -> tuple[str | None, str]:
+    """Return the leading YAML frontmatter block, but only when it really is YAML.
+
+    A document may legitimately open with a '---' horizontal rule followed by prose;
+    such a block is not frontmatter and must stay visible to the checks.
+    """
     match = re.match(r"\A---\n(.*?\n)(?:---|\.\.\.)(?:\n|\Z)", text, re.S)
     if not match:
+        return None, text
+    first_line = next((line for line in match.group(1).splitlines() if line.strip()), "")
+    if not YAML_KEY_RE.match(first_line):
         return None, text
     return match.group(0), text[match.end() :]
 
 
-def _mask_fenced_code(text: str) -> tuple[list[str], str]:
-    """Mask fenced code blocks (``` or ~~~, length >= 3) with line-by-line state machine."""
+def mask_fenced_code(text: str) -> tuple[list[str], str]:
+    """Mask fenced code blocks (``` or ~~~, length >= 3) with a line-by-line state machine.
+
+    A closing fence uses the same character and is at least as long as the opening
+    fence; an unclosed fence masks the rest of the file. scan_thai_slop.py reuses
+    this function so both tools agree on what counts as code.
+    """
     lines = text.splitlines(keepends=True)
     fenced: list[str] = []
     masked_lines: list[str] = []
@@ -198,16 +266,55 @@ def _extract_link_targets(masked_text: str) -> list[str]:
     return targets
 
 
+def _split_table_row(stripped: str) -> list[str]:
+    """Split one Markdown table row (with or without outer pipes) into cells."""
+    inner = stripped
+    if inner.startswith("|"):
+        inner = inner[1:]
+    if inner.endswith("|") and not inner.endswith("\\|"):
+        inner = inner[:-1]
+    return re.split(r"(?<!\\)\|", inner)
+
+
+def _is_pipe_bounded_row(stripped: str) -> bool:
+    return stripped.startswith("|") and stripped.endswith("|") and stripped.count("|") >= 2
+
+
+def _is_table_delimiter_row(stripped: str) -> bool:
+    return bool(TABLE_DELIMITER_ROW_RE.match(stripped))
+
+
 def _table_shape(masked_text: str) -> list[tuple[int, ...]]:
-    """Group consecutive Markdown pipe-table rows and record column counts per row."""
+    """Group consecutive Markdown table rows and record column counts per row.
+
+    A row counts when it is pipe-bounded (legacy form) or when it sits in a block
+    anchored by a delimiter row such as '--- | ---' (tables without outer pipes).
+    """
+    lines = masked_text.splitlines()
+    in_table = [False] * len(lines)
+
+    for idx, line in enumerate(lines):
+        if not _is_table_delimiter_row(line.strip()):
+            continue
+        in_table[idx] = True
+        before = idx - 1
+        while before >= 0 and "|" in lines[before]:
+            in_table[before] = True
+            before -= 1
+        after = idx + 1
+        while after < len(lines) and "|" in lines[after]:
+            in_table[after] = True
+            after += 1
+
+    for idx, line in enumerate(lines):
+        if _is_pipe_bounded_row(line.strip()):
+            in_table[idx] = True
+
     tables: list[tuple[int, ...]] = []
     current: list[int] = []
-    for line in masked_text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("|") and stripped.endswith("|") and stripped.count("|") >= 2:
-            # Count columns ignoring escaped pipes
-            cols = len(re.split(r"(?<!\\)\|", stripped[1:-1]))
-            current.append(cols)
+    for idx, line in enumerate(lines):
+        if in_table[idx]:
+            current.append(len(_split_table_row(line.strip())))
         else:
             if current:
                 tables.append(tuple(current))
@@ -217,15 +324,49 @@ def _table_shape(masked_text: str) -> list[tuple[int, ...]]:
     return tables
 
 
+def _extract_headings(masked_text: str) -> list[str]:
+    """Collect ATX headings plus Setext headings (=== / --- underline).
+
+    A '---' line directly under prose is a Setext H2; a '---' line after a blank
+    line is a thematic break and is ignored. The stored Setext entry keeps both
+    the heading text and its underline so a level change is still detected.
+    """
+    headings: list[str] = []
+    lines = masked_text.splitlines()
+    for idx, line in enumerate(lines):
+        if re.match(r"^[ \t]{0,3}#{1,6}[ \t]+", line):
+            headings.append(line)
+            continue
+        underline = SETEXT_UNDERLINE_RE.match(line)
+        if not underline or idx == 0:
+            continue
+        marker = underline.group(1)
+        if marker[0] == "-" and len(marker) < 2:
+            continue  # a single '-' is an empty list item, not a Setext underline
+        previous = lines[idx - 1]
+        stripped_previous = previous.strip()
+        if not stripped_previous:
+            continue  # thematic break after a blank line
+        if re.match(r"^(?:#{1,6}\s|>|\||```|~~~|[-*+]\s|\d+[.)]\s)", stripped_previous):
+            continue  # previous line is already a block of another kind
+        headings.append(previous + "\n" + line)
+    return headings
+
+
 def protected_parts(text: str, *, strict_lines: bool = False) -> dict[str, object]:
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
     frontmatter, body = _extract_frontmatter(normalized)
-    fenced_code, body_no_fence = _mask_fenced_code(body)
+    fenced_code, body_no_fence = mask_fenced_code(body)
     html_comments, body_no_comments = _mask_html_comments(body_no_fence)
     inline_code, masked = _mask_inline_code(body_no_comments)
 
-    headings = re.findall(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+.+$", masked)
+    headings = _extract_headings(masked)
     link_targets = _extract_link_targets(masked)
+    # Autolinks (<https://...>, <mailto:...>) are deleted by HTML-tag stripping later,
+    # so record them as link targets before they disappear.
+    link_targets.extend(
+        re.findall(r"<(?:[A-Za-z][A-Za-z0-9+.-]*://[^>\s]+|mailto:[^>\s]+)>", masked)
+    )
     explicit_ids = sorted(
         re.findall(r"""<[^>]+\bid=(?:"[^"]+"|'[^']+')[^>]*>""", masked)
         + re.findall(r"\{#[A-Za-z0-9_.:-]+\}", masked)
@@ -258,11 +399,12 @@ def _prose_for_tokens(text: str) -> str:
     """Return body text with frontmatter, code, comments, HTML tags, URLs in links, and blockquotes masked."""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
     _, body = _extract_frontmatter(normalized)
-    _, body = _mask_fenced_code(body)
+    _, body = mask_fenced_code(body)
     _, body = _mask_html_comments(body)
     _, body = _mask_inline_code(body)
-    # Remove HTML tags so <a id="..."> doesn't pollute comparator counts
-    body = re.sub(r"</?[A-Za-z][^>\n]*>", " ", body)
+    # Remove HTML tags so <a id="..."> doesn't pollute comparator counts. The tag name
+    # must be followed by whitespace, '/', or '>' so autolinks (<https://...>) survive.
+    body = re.sub(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^>\n]*)?/?>", " ", body)
     # Remove line-leading Markdown blockquote markers '>'
     body = re.sub(r"(?m)^[ \t]*(?:>[ \t]?)+", "", body)
     return body
@@ -317,13 +459,55 @@ def extract_tokens(text: str) -> dict[str, Counter[str]]:
     )
     # Normalize Thai digits to Arabic digits for multiset comparison
     digit_prose = prose_no_urls.translate(THAI_DIGITS)
-    numbers = Counter(re.findall(r"\d+(?:,\d{3})*(?:\.\d+)?%?", digit_prose))
+    # A leading minus (ASCII or U+2212) is part of the number only when it does not
+    # continue a digit, word, or earlier hyphen: '-5' is negative, '1-5' is a range.
+    numbers = Counter(
+        re.findall(r"(?:(?<![A-Za-z0-9_-])[-−])?\d+(?:,\d{3})*(?:\.\d+)?%?", digit_prose)
+    )
     return {
         "urls": urls,
         "emails": emails,
         "comparators": comparators,
         "numbers": numbers,
     }
+
+
+def extract_qualifiers(text: str) -> Counter[str]:
+    """Count conservative Thai qualifiers in prose only (protected parts excluded)."""
+    prose = _prose_for_tokens(text)
+    counts: Counter[str] = Counter()
+    for qualifier in THAI_QUALIFIERS:
+        found = prose.count(qualifier)
+        if found:
+            counts[qualifier] = found
+    return counts
+
+
+def qualifier_warnings(source_text: str, edited_text: str) -> dict[str, dict[str, int]]:
+    """Return warning-only qualifier count drifts; never affects the exit code."""
+    missing = extract_qualifiers(source_text) - extract_qualifiers(edited_text)
+    added = extract_qualifiers(edited_text) - extract_qualifiers(source_text)
+    warnings: dict[str, dict[str, int]] = {}
+    if missing:
+        warnings["missing"] = dict(sorted(missing.items()))
+    if added:
+        warnings["added"] = dict(sorted(added.items()))
+    return warnings
+
+
+def _extract_spoken_number_runs(text: str) -> Counter[str]:
+    """Extract maximal Thai spoken-number runs, dropping words that only prefix a word.
+
+    'สามารถ' yields the run 'สาม', which is a prefix of a longer Thai word and must
+    never satisfy a missing number 3.
+    """
+    runs: Counter[str] = Counter()
+    for match in SPOKEN_NUMBER_RUN_RE.finditer(text):
+        end = match.end()
+        if end < len(text) and THAI_WORD_CONTINUATION_RE.match(text, end):
+            continue
+        runs[match.group(0)] += 1
+    return runs
 
 
 def compare_tokens(
@@ -349,14 +533,13 @@ def compare_tokens(
     converted_ok: list[dict[str, str]] = []
 
     if mode == "script" and missing_nums:
-        remaining_prose = _prose_for_tokens(edited_text)
-        # Match larger integers / longer Thai spoken strings first and consume one occurrence at a time
-        # so smaller spoken words (e.g. 'สิบ' for 10) cannot collide inside larger ones ('แปดสิบเอ็ด' for 81)
-        # and repeated occurrences cannot all be satisfied by a single spoken word.
+        # Match whole spoken-number runs only. Substring matching ('สิบ' inside
+        # 'แปดสิบเอ็ด', 'สาม' inside 'สามารถ') must never satisfy a missing number.
+        runs = _extract_spoken_number_runs(_prose_for_tokens(edited_text))
         int_items = [
             (tok, int(tok.replace(",", "")))
             for tok in missing_nums
-            if tok.replace(",", "").isdigit()
+            if tok.replace(",", "").lstrip("-").isdigit()
         ]
         int_items.sort(key=lambda pair: (-pair[1], -len(pair[0]), pair[0]))
 
@@ -364,13 +547,12 @@ def compare_tokens(
             count = missing_nums[token]
             variants = sorted(int_to_thai_spoken(val), key=len, reverse=True)
             matched_count = 0
-            for _ in range(count):
-                matched = next((v for v in variants if v in remaining_prose), None)
-                if not matched:
-                    break
-                remaining_prose = remaining_prose.replace(matched, " ", 1)
-                converted_ok.append({"source": token, "spoken": matched})
-                matched_count += 1
+            for variant in variants:
+                while count > 0 and runs.get(variant, 0) > 0:
+                    runs[variant] -= 1
+                    count -= 1
+                    matched_count += 1
+                    converted_ok.append({"source": token, "spoken": variant})
             if matched_count:
                 missing_nums[token] -= matched_count
                 if missing_nums[token] <= 0:
@@ -396,7 +578,24 @@ def compare_tokens(
     return checks, diffs
 
 
+def _configure_console() -> None:
+    """Force UTF-8 on stdout/stderr so Thai output never crashes on a legacy console."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8")
+        except (ValueError, OSError):
+            pass
+
+
+def _one_line(exc: BaseException) -> str:
+    return str(exc).replace("\n", " ").replace("\r", " ")
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_console()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Original source Markdown or text file")
     parser.add_argument("edited", type=Path, help="Edited copy to verify")
@@ -418,13 +617,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
+    loaded: list[str] = []
     for path in (args.source, args.edited):
         if not path.is_file():
             print(f"Error: file not found: {path}", file=sys.stderr)
             return 2
-
-    src_text = args.source.read_text(encoding="utf-8")
-    dst_text = args.edited.read_text(encoding="utf-8")
+        try:
+            loaded.append(path.read_text(encoding="utf-8-sig"))
+        except (UnicodeDecodeError, OSError) as exc:
+            print(f"Error: cannot read {path}: {_one_line(exc)}", file=sys.stderr)
+            return 2
+    src_text, dst_text = loaded
 
     before = protected_parts(src_text, strict_lines=args.strict_lines)
     after = protected_parts(dst_text, strict_lines=args.strict_lines)
@@ -443,6 +646,10 @@ def main(argv: list[str] | None = None) -> int:
         if token_diffs:
             payload["token_diffs"] = token_diffs
         passed = passed and all(token_checks.values())
+        # Warning-only: qualifier drift is reported for human review, never failed.
+        warnings = qualifier_warnings(src_text, dst_text)
+        if warnings:
+            payload["warnings"] = {"thai_qualifiers": warnings}
 
     payload["passed"] = passed
     print(json.dumps(payload, indent=2, ensure_ascii=False))
