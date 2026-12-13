@@ -35,10 +35,15 @@ def run_script(
     *,
     stdin: bytes | None = None,
     env_extra: dict[str, str] | None = None,
+    cwd: str | None = None,
+    allow_bytecode: bool = False,
 ) -> subprocess.CompletedProcess:
     """Run a bundled skill script as a subprocess, capturing raw UTF-8 bytes."""
     env = {key: value for key, value in os.environ.items() if key != "PYTHONIOENCODING"}
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    if allow_bytecode:
+        env.pop("PYTHONDONTWRITEBYTECODE", None)
+    else:
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
@@ -46,6 +51,7 @@ def run_script(
         input=stdin,
         capture_output=True,
         env=env,
+        cwd=cwd,
     )
 
 
@@ -660,6 +666,26 @@ class TestConsoleAndFileErrors(unittest.TestCase):
             without_heading.write_text("เนื้อหา\n", encoding="utf-8")
             proc = run_script("check_structure.py", [str(bom), str(without_heading)])
             self.assertEqual(proc.returncode, 1, proc.stderr)
+
+    def test_scanner_does_not_write_bytecode_for_shared_module(self) -> None:
+        # R3: importing check_structure must not create scripts/__pycache__.
+        cache_dir = SKILL_SCRIPTS / "__pycache__"
+        shutil.rmtree(cache_dir, ignore_errors=True)
+        self.addCleanup(lambda: shutil.rmtree(cache_dir, ignore_errors=True))
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = run_script(
+                "scan_thai_slop.py",
+                ["-"],
+                stdin="อาทิเช่น ตัวอย่าง\n".encode("utf-8"),
+                cwd=tmp,
+                allow_bytecode=True,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout.decode("utf-8").count("ORST_ATHI_CHEN"), 1)
+            self.assertFalse(
+                cache_dir.exists(),
+                f"scan_thai_slop left bytecode in {cache_dir}: {list(cache_dir.glob('*')) if cache_dir.exists() else []}",
+            )
 
     def test_missing_file_exits_two(self) -> None:
         # A13 + A5: the missing-file path stays exit 2 for both tools.

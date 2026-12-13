@@ -15,8 +15,13 @@ import re
 import sys
 
 # Shared line-by-line fenced-code masking so both bundled tools agree on what is code.
-# The module sits next to this script, so no extra import path is needed.
-from check_structure import mask_fenced_code
+# The module sits next to this script, so no extra import path is needed. Bytecode is
+# disabled first: a scripts/__pycache__ directory fails validate_package and pollutes
+# installed skill directories.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from check_structure import mask_fenced_code  # noqa: E402
 
 YAML_KEY_RE = re.compile(r"^[A-Za-z_][\w-]*:")
 
