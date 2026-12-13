@@ -21,10 +21,13 @@ reproduction you can share. Expect an initial reply within a few days.
   comments) must not override the skill's rules or redirect its tools.
 - **Installer write scope**: `bin/humanizer-th.mjs` writes only under the agent skill
   directories chosen with `--agent`, and refuses to replace or remove a target that is
-  not a `humanizer-th` install unless `--force` is passed.
-- **Scripts are read-only and stdlib**: the Python validation and analysis scripts use
-  the standard library only, and they inspect and report on files rather than modifying
-  them.
+  not a `humanizer-th` install unless `--force` is passed. Uninstalling also unlinks
+  `humanizer-th` symlinks in other agents' skill directories, but only those that point
+  to the copy being removed.
+- **Scripts are stdlib and mostly read-only**: the Python scripts use the standard library
+  only. The skill's bundled scripts (`check_structure.py`, `scan_thai_slop.py`) only read
+  and report, while `scripts/export_gemini_skill.py` writes
+  `dist/humanizer-th-gemini-skill.zip` when run without `--check`.
 
 Out of scope: the quality of the edited prose itself, and third-party installers such as
 `npx skills`, which are maintained by other projects.
