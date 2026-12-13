@@ -26,6 +26,17 @@ STDLIB_FALLBACK = frozenset(
     """.split()
 )
 
+# Each entry: repo-relative file and the tolerant regexes stating the total pattern count.
+PATTERN_COUNT_SOURCES = (
+    (
+        "skills/humanizer-th/references/thai-patterns.md",
+        (r"\((\d+)\s*ข้อ\)", r"รูปแบบทั้ง\s*(\d+)\s*ข้อ"),
+    ),
+    ("README.md", (r"(\d+)\s+Patterns?\b",)),
+    ("README.th.md", (r"\((\d+)\s*ข้อ\)", r"รูปแบบทั้งหมด\s*(\d+)\s*ข้อ", r"(\d+)\s*รูปแบบ")),
+    ("tests/README.md", (r"1\.\.(\d+)", r"(\d+)\s*ข้อ")),
+)
+
 
 def fail(msg: str) -> None:
     raise SystemExit(f"VALIDATION FAILED: {msg}")
@@ -141,6 +152,33 @@ def check_patterns() -> int:
     return len(nums)
 
 
+def stated_pattern_counts(text: str, patterns: tuple[str, ...]) -> list[int]:
+    """Return every total pattern count stated in text. No stated count means no entries."""
+    counts: list[int] = []
+    for pattern in patterns:
+        for value in re.findall(pattern, text):
+            counts.append(int(value))
+    return counts
+
+
+def check_stated_pattern_counts(count: int, root: Path = ROOT) -> None:
+    """Fail when prose states a pattern total that differs from the actual 1..N headers."""
+    for rel, patterns in PATTERN_COUNT_SOURCES:
+        path = root / rel
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        stated = stated_pattern_counts(text, patterns)
+        if not stated:
+            continue
+        wrong = sorted({value for value in stated if value != count})
+        if wrong:
+            fail(
+                f"{rel} states {wrong} patterns but thai-patterns.md has {count} "
+                f"(pattern headers must run 1..{count})"
+            )
+
+
 def check_manifests_and_versions(skill_meta: dict[str, str]) -> None:
     pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
     claude_plugin = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -254,6 +292,7 @@ def main() -> int:
     budget = check_skill_budget(skill_text)
     check_links_and_references(skill_text)
     pattern_count = check_patterns()
+    check_stated_pattern_counts(pattern_count)
     check_manifests_and_versions(meta)
     check_license()
     check_stdlib_and_hygiene()
