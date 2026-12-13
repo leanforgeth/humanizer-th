@@ -7,7 +7,7 @@ description: >-
   articles, docs, posts, or spoken scripts.
 license: MIT
 metadata:
-  version: "1.0.3"
+  version: "1.1.0"
   source: >-
     Adapted for Thai from op7418/Humanizer-zh (2026-09-23) and blader/humanizer
     v4.0.0; informed by Wikipedia: Signs of AI writing
