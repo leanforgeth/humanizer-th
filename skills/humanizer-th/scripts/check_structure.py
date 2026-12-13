@@ -45,10 +45,11 @@ THAI_NUMBER_WORDS = (
     "ล้าน",
 )
 
-# A spoken reading may carry an explicit minus ('ลบห้า' for -5); the space after
-# 'ลบ' is optional and is stripped before the run is compared.
+# A spoken reading may carry an explicit minus ('ลบห้า' for -5). Only spaces and
+# tabs may separate the sign, so 'ลบ' on one line never forms a number with the
+# next line; the gap is stripped before the run is compared.
 SPOKEN_NUMBER_RUN_RE = re.compile(
-    r"(?:ลบ\s*)?(?:" + "|".join(sorted(THAI_NUMBER_WORDS, key=len, reverse=True)) + ")+"
+    r"(?:ลบ[ \t]*)?(?:" + "|".join(sorted(THAI_NUMBER_WORDS, key=len, reverse=True)) + ")+"
 )
 
 # Dependent Thai marks that cannot start a new word. A number-word match directly
@@ -528,20 +529,27 @@ def qualifier_warnings(source_text: str, edited_text: str) -> dict[str, dict[str
 
 
 def _extract_spoken_number_runs(text: str) -> Counter[str]:
-    """Extract maximal Thai spoken-number runs, dropping words that only prefix a word.
+    """Extract maximal Thai spoken-number runs, cut short by non-number words.
 
-    'สามารถ' and 'ห้าม' yield runs that are prefixes of longer Thai words and must
-    never satisfy a missing number. Runs are keyed with all whitespace removed so
-    'ลบ ห้า' and 'ลบห้า' compare equal.
+    A number word that only begins an ordinary Thai word is never a number, whether
+    it opens the run ('สามารถ', 'ห้าม') or sits inside it ('สิบห้าม' is 10,
+    'สองพันธุ์' is 2, 'ลบห้าม' is nothing). Runs are keyed with all whitespace
+    removed so 'ลบ ห้า' and 'ลบห้า' compare equal.
     """
     runs: Counter[str] = Counter()
     for match in SPOKEN_NUMBER_RUN_RE.finditer(text):
         end = match.end()
-        if text.startswith(NON_NUMBER_WORD_PREFIXES, match.start()):
+        cut = end
+        for pos in range(match.start(), end):
+            if text.startswith(NON_NUMBER_WORD_PREFIXES, pos):
+                cut = pos
+                break
+        if cut == end and end < len(text) and THAI_WORD_CONTINUATION_RE.match(text, end):
             continue
-        if end < len(text) and THAI_WORD_CONTINUATION_RE.match(text, end):
+        run = re.sub(r"\s+", "", match.group(0)[: cut - match.start()])
+        if not run or run == "ลบ":
             continue
-        runs[re.sub(r"\s+", "", match.group(0))] += 1
+        runs[run] += 1
     return runs
 
 
@@ -570,7 +578,11 @@ def compare_tokens(
     if mode == "script" and missing_nums:
         # Match whole spoken-number runs only. Substring matching ('สิบ' inside
         # 'แปดสิบเอ็ด', 'สาม' inside 'สามารถ') must never satisfy a missing number.
-        runs = _extract_spoken_number_runs(_prose_for_tokens(edited_text))
+        edited_prose = _prose_for_tokens(edited_text)
+        runs = _extract_spoken_number_runs(edited_prose)
+        # 'ลบ' is also the ordinary verb 'delete', so the source document's own use
+        # of it may let a ลบ-prefixed run stand for a positive number, once per use.
+        delete_verb_budget = _prose_for_tokens(source_text).count("ลบ")
         int_items = [
             (tok, int(tok.replace(",", "")))
             for tok in missing_nums
@@ -598,6 +610,32 @@ def compare_tokens(
                 missing_nums[token] -= matched_count
                 if missing_nums[token] <= 0:
                     del missing_nums[token]
+
+        # Second pass: 'ลบ 5 ไฟล์' rewritten as 'ลบห้าไฟล์' keeps the verb ลบ and
+        # spells out a positive 5. Only allowed while the source itself used ลบ.
+        if delete_verb_budget > 0:
+            for token, val in int_items:
+                if val <= 0 or token not in missing_nums:
+                    continue
+                count = missing_nums[token]
+                variants = sorted(int_to_thai_spoken(val), key=len, reverse=True)
+                matched_count = 0
+                for variant in variants:
+                    delete_key = "ลบ" + variant
+                    while (
+                        count > 0
+                        and delete_verb_budget > 0
+                        and runs.get(delete_key, 0) > 0
+                    ):
+                        runs[delete_key] -= 1
+                        delete_verb_budget -= 1
+                        count -= 1
+                        matched_count += 1
+                        converted_ok.append({"source": token, "spoken": delete_key})
+                if matched_count:
+                    missing_nums[token] -= matched_count
+                    if missing_nums[token] <= 0:
+                        del missing_nums[token]
 
     nums_ok = not missing_nums and not added_nums
     checks["numbers"] = nums_ok

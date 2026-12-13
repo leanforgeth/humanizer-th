@@ -334,6 +334,62 @@ class TestCheckStructure(unittest.TestCase):
             checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
             self.assertTrue(checks["numbers"], f"{name}: {diffs}")
 
+    def test_number_word_inside_a_run_is_cut_short(self) -> None:
+        # S1: a non-number word that starts inside a run truncates it.
+        false_passes = {
+            "15_to_sib_ham": ("มี 15 ชิ้น", "มีสิบห้าม"),
+            "25_to_yi_sip_hang": ("มี 25 ชิ้น", "มียี่สิบห้าง"),
+            "1000_to_nueng_phanek": ("มี 1000 นาย", "มีหนึ่งพันเอก"),
+            "100_to_nueng_roila": ("มี 100 ส่วน", "มีหนึ่งร้อยละ"),
+            "neg5_to_lop_ham": ("อุณหภูมิ -5 องศา", "อุณหภูมิ ลบห้าม"),
+            "2000_to_song_phan": ("มี 2000 คน", "มีสองพันธุ์"),
+        }
+        for name, (source, edited) in false_passes.items():
+            checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
+            self.assertFalse(checks["numbers"], f"{name}: {diffs}")
+
+        self.assertEqual(
+            dict(check_structure._extract_spoken_number_runs("สิบห้าม สองพันธุ์ ลบห้าม สิบห้า")),
+            {"สิบ": 1, "สอง": 1, "สิบห้า": 1},
+        )
+
+        passes = {
+            "2_to_song_phan": ("มี 2 คน", "มีสองพันธุ์"),
+            "15_plain": ("มี 15 ชิ้น", "มีสิบห้าชิ้น"),
+        }
+        for name, (source, edited) in passes.items():
+            checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
+            self.assertTrue(checks["numbers"], f"{name}: {diffs}")
+
+    def test_lop_verb_may_satisfy_a_positive_number(self) -> None:
+        # S2: 'ลบ' is also the verb 'delete', so a source that uses it may keep it.
+        passes = {
+            "delete_5": ("ลบ 5 ไฟล์", "ลบห้าไฟล์"),
+            "delete_3": ("ลบ 3 รายการ", "ลบสามรายการ"),
+            "negative_5": ("อุณหภูมิ -5 องศา", "อุณหภูมิ ลบห้า องศา"),
+        }
+        for name, (source, edited) in passes.items():
+            checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
+            self.assertTrue(checks["numbers"], f"{name}: {diffs}")
+
+        # Without ลบ in the source, a ลบ-prefixed run is a negative, not a positive.
+        checks, diffs = check_structure.compare_tokens(
+            "มี 5 ไฟล์", "มีลบห้าไฟล์", mode="script"
+        )
+        self.assertFalse(checks["numbers"], diffs)
+        # Every consecutive delete-verb rewrite is covered, one per source ลบ.
+        checks, diffs = check_structure.compare_tokens(
+            "ลบ 5 ไฟล์ แล้วลบ 3 โฟลเดอร์", "ลบห้าไฟล์ แล้วลบสามโฟลเดอร์", mode="script"
+        )
+        self.assertTrue(checks["numbers"], diffs)
+
+    def test_lop_does_not_span_a_newline(self) -> None:
+        # S3: only spaces and tabs may separate ลบ from its number.
+        checks, diffs = check_structure.compare_tokens(
+            "อุณหภูมิ -5 องศา", "อุณหภูมิ ลบ\nห้า องศา", mode="script"
+        )
+        self.assertFalse(checks["numbers"], diffs)
+
     def test_may_and_mai_qualifier_counting(self) -> None:
         # R6: 'ไม่' excludes the 'ยังไม่' it overlaps, and 'อาจารย์' is not 'อาจ'.
         self.assertEqual(dict(check_structure.extract_qualifiers("อาจารย์ที่ปรึกษา")), {})
