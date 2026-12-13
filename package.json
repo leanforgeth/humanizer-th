@@ -5,6 +5,9 @@
   "description": "Edit existing Thai text across registers to remove AI-writing tells, English-to-Thai translationese, and empty padding while preserving facts, uncertainty, and author voice.",
   "license": "MIT",
   "type": "module",
+  "scripts": {
+    "test": "python3 scripts/validate_package.py && python3 scripts/export_gemini_skill.py --check && python3 -m unittest discover -s tests"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/leanforgeth/humanizer-th.git"
