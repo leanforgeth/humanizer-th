@@ -34,15 +34,28 @@ const SUPPORTED_AGENTS = [
   "opencode",
 ];
 
-function homeDir() {
-  return process.env.HOME || process.env.USERPROFILE || os.homedir();
+function homeDir(isGlobal) {
+  // An env var that is set but empty must not silently fall through to the OS home;
+  // with HOME= USERPROFILE= we cannot tell where a global install belongs.
+  const fromEnv = process.env.HOME !== undefined ? process.env.HOME : process.env.USERPROFILE;
+  const home = fromEnv !== undefined ? fromEnv : os.homedir();
+  if (isGlobal && !path.isAbsolute(home || "")) {
+    throw new Error("cannot determine an absolute home directory; set HOME");
+  }
+  return home;
+}
+
+function absoluteEnv(name) {
+  const value = process.env[name];
+  return value && path.isAbsolute(value) ? value : null;
 }
 
 function resolveAgentBase(agent, isGlobal, cwd) {
-  const home = homeDir();
-  const xdgConfig = process.env.XDG_CONFIG_HOME || path.join(home, ".config");
-  const claudeDir = process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
-  const codexDir = process.env.CODEX_HOME || path.join(home, ".codex");
+  const home = homeDir(isGlobal);
+  const xdgConfig = absoluteEnv("XDG_CONFIG_HOME") || path.join(home, ".config");
+  const claudeDir = absoluteEnv("CLAUDE_CONFIG_DIR") || path.join(home, ".claude");
+  const codexOverride = absoluteEnv("CODEX_HOME");
+  const codexDir = codexOverride || path.join(home, ".codex");
 
   if (!isGlobal) {
     switch (agent) {
@@ -68,7 +81,7 @@ function resolveAgentBase(agent, isGlobal, cwd) {
     case "agents":
       return path.join(home, ".agents", "skills");
     case "codex":
-      return process.env.CODEX_HOME
+      return codexOverride
         ? path.join(codexDir, "skills")
         : path.join(home, ".agents", "skills");
     case "claude-code":
@@ -539,4 +552,9 @@ function main() {
   }
 }
 
-main();
+try {
+  main();
+} catch (err) {
+  console.error(`Error: ${err && err.message ? err.message : err}`);
+  process.exit(1);
+}
