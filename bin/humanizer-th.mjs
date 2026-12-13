@@ -88,16 +88,31 @@ Options:
   -p, --project           Install into current project (default)
   -g, --global            Install into user-level global agent directories
   -a, --agent <names...>  Target agents: ${SUPPORTED_AGENTS.join(", ")}
-                          (default: agents claude-code; use '*' for all)
+                          (default: agents claude-code)
+                          Also accepts the --agent=codex,claude-code form.
+                          Quote the wildcard to target every agent: --agent "*"
       --copy              Copy files instead of linking agent targets to canonical copy
       --dry-run           Show planned actions without modifying files
       --list              Show packaged skill files and exit
       --uninstall         Remove installed ${SKILL_NAME} from selected scope/agents
+      --force             Replace or remove a target that is not a ${SKILL_NAME} install
   -h, --help              Show this help message
 
 Recommended universal installer (skills.sh):
   npx skills add leanforgeth/humanizer-th -g -a codex claude-code antigravity -y
 `);
+}
+
+function addAgents(value, opts) {
+  let consumed = 0;
+  for (const item of value.split(",")) {
+    const trimmed = item.trim();
+    if (trimmed) {
+      opts.agents.push(trimmed);
+      consumed += 1;
+    }
+  }
+  return consumed;
 }
 
 function parseArgs(argv) {
@@ -108,6 +123,7 @@ function parseArgs(argv) {
     dryRun: false,
     list: false,
     uninstall: false,
+    force: false,
     help: false,
   };
 
@@ -127,17 +143,18 @@ function parseArgs(argv) {
       opts.list = true;
     } else if (arg === "--uninstall") {
       opts.uninstall = true;
+    } else if (arg === "--force") {
+      opts.force = true;
+    } else if (arg.startsWith("--agent=") || arg.startsWith("-a=")) {
+      const value = arg.slice(arg.indexOf("=") + 1);
+      if (addAgents(value, opts) === 0) {
+        throw new Error("--agent requires at least one agent name");
+      }
     } else if (arg === "-a" || arg === "--agent") {
       let consumed = 0;
       while (i + 1 < argv.length && !argv[i + 1].startsWith("-")) {
         i += 1;
-        for (const item of argv[i].split(",")) {
-          const trimmed = item.trim();
-          if (trimmed) {
-            opts.agents.push(trimmed);
-            consumed += 1;
-          }
-        }
+        consumed += addAgents(argv[i], opts);
       }
       if (consumed === 0) {
         throw new Error("--agent requires at least one agent name");
@@ -219,6 +236,151 @@ function isSymlink(target) {
   }
 }
 
+function readFrontmatterName(skillMdPath) {
+  const text = fs.readFileSync(skillMdPath, "utf8");
+  const block = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
+  if (!block) return null;
+  const nameLine = /^name:[ \t]*["']?([^"'\s]+)["']?[ \t]*$/m.exec(block[1]);
+  return nameLine ? nameLine[1] : null;
+}
+
+let packageFileCache = null;
+
+function packageFileSet() {
+  if (packageFileCache === null) {
+    packageFileCache = new Set(listFiles(SOURCE_SKILL_DIR));
+  }
+  return packageFileCache;
+}
+
+/**
+ * Decide whether an existing target may be replaced or removed.
+ * Only symlinks and intact humanizer-th installs (matching SKILL.md name plus this
+ * package's own file list) qualify; anything else is user data and is guarded.
+ */
+function inspectTarget(target) {
+  if (!fs.existsSync(target) && !isSymlink(target)) {
+    return { exists: false, replaceable: true, reason: "not installed" };
+  }
+  if (isSymlink(target)) {
+    return { exists: true, replaceable: true, reason: "symlink" };
+  }
+  let stat;
+  try {
+    stat = fs.lstatSync(target);
+  } catch (err) {
+    return { exists: true, replaceable: false, reason: `cannot inspect (${err.code || err.message})` };
+  }
+  if (!stat.isDirectory()) {
+    return { exists: true, replaceable: false, reason: "not a directory" };
+  }
+  const skillMd = path.join(target, "SKILL.md");
+  let skillMdIsFile = false;
+  try {
+    skillMdIsFile = fs.lstatSync(skillMd).isFile();
+  } catch {
+    skillMdIsFile = false;
+  }
+  if (!skillMdIsFile) {
+    return { exists: true, replaceable: false, reason: "no SKILL.md" };
+  }
+  let declaredName = null;
+  try {
+    declaredName = readFrontmatterName(skillMd);
+  } catch {
+    declaredName = null;
+  }
+  if (declaredName !== SKILL_NAME) {
+    return {
+      exists: true,
+      replaceable: false,
+      reason: `SKILL.md declares name: ${declaredName === null ? "(unreadable or missing)" : declaredName}`,
+    };
+  }
+  const shipped = packageFileSet();
+  const extra = [];
+  const walk = (dir, prefix) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === "__pycache__" || entry.name === ".DS_Store") continue;
+      const rel = prefix ? path.posix.join(prefix, entry.name) : entry.name;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, rel);
+      } else if (entry.isFile()) {
+        if (!shipped.has(rel)) extra.push(rel);
+      } else {
+        extra.push(rel);
+      }
+    }
+  };
+  walk(target, "");
+  if (extra.length > 0) {
+    const shown = extra.slice(0, 5).join(", ");
+    const suffix = extra.length > 5 ? `, +${extra.length - 5} more` : "";
+    return {
+      exists: true,
+      replaceable: false,
+      reason: `holds files this package does not ship: ${shown}${suffix}`,
+    };
+  }
+  return { exists: true, replaceable: true, reason: "humanizer-th install" };
+}
+
+function guardTargets(targetDirs, opts, action) {
+  const blocked = [];
+  for (const { target } of targetDirs) {
+    const state = inspectTarget(target);
+    if (state.exists && !state.replaceable) blocked.push({ target, state });
+  }
+  if (blocked.length === 0) return;
+  if (!opts.force) {
+    for (const { target, state } of blocked) {
+      console.error(`Error: refusing to ${action} ${target}: ${state.reason}`);
+    }
+    console.error("Nothing was changed. Re-run with --force to override this guard.");
+    process.exit(1);
+  }
+  for (const { target, state } of blocked) {
+    console.error(`Warning: --force overrides the guard for ${target}: ${state.reason}`);
+  }
+}
+
+function removeLinksTo(removedPaths, opts, scopeLabel) {
+  const seen = new Set();
+  for (const agent of SUPPORTED_AGENTS) {
+    let base;
+    try {
+      base = resolveAgentBase(agent, opts.global, process.cwd());
+    } catch {
+      continue;
+    }
+    const link = path.join(base, SKILL_NAME);
+    if (seen.has(link) || !isSymlink(link)) continue;
+    seen.add(link);
+    let pointsToRemoved = false;
+    try {
+      const raw = fs.readlinkSync(link);
+      const destination = path.resolve(path.dirname(link), raw);
+      pointsToRemoved = removedPaths.some(
+        (removed) => destination === removed || destination.startsWith(removed + path.sep)
+      );
+    } catch {
+      pointsToRemoved = false;
+    }
+    if (!pointsToRemoved) continue;
+    if (opts.dryRun) {
+      console.log(`[dry-run] remove dangling link (${scopeLabel}/${agent}): ${link}`);
+      continue;
+    }
+    try {
+      fs.unlinkSync(link);
+      console.log(`Removed dangling link (${scopeLabel}/${agent}): ${link}`);
+    } catch (err) {
+      console.error(`Warning: could not remove link ${link}: ${err.code || err.message}`);
+    }
+  }
+}
+
 function main() {
   let opts;
   try {
@@ -261,16 +423,29 @@ function main() {
   }
 
   if (opts.uninstall) {
+    guardTargets(targetDirs, opts, "uninstall");
+    const removedPaths = [];
     for (const { agent, target } of targetDirs) {
+      const state = inspectTarget(target);
+      if (!state.exists) {
+        console.log(`not installed: ${target}`);
+        continue;
+      }
       if (opts.dryRun) {
         console.log(`[dry-run] uninstall (${scopeLabel}/${agent}): ${target}`);
       } else {
         removeExisting(target);
         console.log(`Removed (${scopeLabel}/${agent}): ${target}`);
       }
+      removedPaths.push(path.resolve(target));
+    }
+    if (removedPaths.length > 0) {
+      removeLinksTo(removedPaths, opts, scopeLabel);
     }
     return;
   }
+
+  guardTargets(targetDirs, opts, "install into");
 
   const canonical = targetDirs[0].target;
   for (let idx = 0; idx < targetDirs.length; idx += 1) {
