@@ -80,6 +80,7 @@ class TestPackageValidation(unittest.TestCase):
                     "SKILL.md",
                     "LICENSE",
                     "references/registers-and-voice.md",
+                    "references/tech-writing.md",
                     "references/thai-patterns.md",
                 ],
             )
