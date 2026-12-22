@@ -636,57 +636,80 @@ def compare_tokens(
         # of standalone 'ลบ' (excluding หลบ/กลบ/สลบ/ตลบ/พลบ/ฉลบ and syllables like ชลบุรี)
         # may let a ลบ-prefixed run stand for a positive number, once per use.
         delete_verb_budget = len(DELETE_VERB_RE.findall(_prose_for_tokens(source_text)))
-        spoken_items: list[tuple[str, bool, bool, list[str]]] = []
+        spoken_items: list[tuple[str, bool, bool, bool, list[str]]] = []
         for tok in missing_nums:
             variants = number_to_thai_spoken(tok)
             if not variants:
                 continue
             cleaned = tok.replace(",", "")
+            is_decimal = "." in cleaned
             is_negative = cleaned.startswith("-")
             is_positive = not is_negative and any(ch in "123456789" for ch in cleaned)
             spoken_items.append(
-                (tok, is_negative, is_positive, sorted(variants, key=len, reverse=True))
+                (
+                    tok,
+                    is_decimal,
+                    is_negative,
+                    is_positive,
+                    sorted(variants, key=len, reverse=True),
+                )
             )
-        spoken_items.sort(key=lambda item: (-len(item[3][0]), -len(item[0]), item[0]))
+        spoken_items.sort(key=lambda item: (-len(item[4][0]), -len(item[0]), item[0]))
 
-        for token, _is_neg, _is_pos, variants in spoken_items:
-            count = missing_nums[token]
-            matched_count = 0
-            for variant in variants:
-                while count > 0 and runs.get(variant, 0) > 0:
-                    runs[variant] -= 1
-                    count -= 1
-                    matched_count += 1
-                    converted_ok.append({"source": token, "spoken": variant})
-            if matched_count:
-                missing_nums[token] -= matched_count
-                if missing_nums[token] <= 0:
-                    del missing_nums[token]
-
-        # Second pass: 'ลบ 5 ไฟล์' rewritten as 'ลบห้าไฟล์' keeps the verb ลบ and
-        # spells out a positive 5. Only allowed while the source itself used standalone ลบ.
-        if delete_verb_budget > 0:
-            for token, _is_neg, is_positive, variants in spoken_items:
-                if not is_positive or token not in missing_nums:
+        def _match_spoken(
+            items: list[tuple[str, bool, bool, bool, list[str]]],
+            *,
+            use_delete_budget: bool,
+        ) -> None:
+            nonlocal delete_verb_budget
+            for token, _is_dec, _is_neg, is_positive, variants in items:
+                if token not in missing_nums:
+                    continue
+                if use_delete_budget and not is_positive:
                     continue
                 count = missing_nums[token]
                 matched_count = 0
                 for variant in variants:
-                    delete_key = "ลบ" + variant
-                    while (
-                        count > 0
-                        and delete_verb_budget > 0
-                        and runs.get(delete_key, 0) > 0
-                    ):
-                        runs[delete_key] -= 1
-                        delete_verb_budget -= 1
+                    key = ("ลบ" + variant) if use_delete_budget else variant
+                    while count > 0 and runs.get(key, 0) > 0:
+                        if use_delete_budget and delete_verb_budget <= 0:
+                            break
+                        runs[key] -= 1
+                        if use_delete_budget:
+                            delete_verb_budget -= 1
                         count -= 1
                         matched_count += 1
-                        converted_ok.append({"source": token, "spoken": delete_key})
+                        converted_ok.append({"source": token, "spoken": key})
                 if matched_count:
                     missing_nums[token] -= matched_count
                     if missing_nums[token] <= 0:
                         del missing_nums[token]
+
+        decimal_items = [item for item in spoken_items if item[1]]
+        integer_items = [item for item in spoken_items if not item[1]]
+
+        # Pass 1: match decimal tokens first so a real decimal run ('หนึ่งจุดห้า') is
+        # consumed before any unconsumed 'XจุดY' run is split into two integers.
+        _match_spoken(decimal_items, use_delete_budget=False)
+        if delete_verb_budget > 0:
+            _match_spoken(decimal_items, use_delete_budget=True)
+
+        # Unconsumed 'XจุดY' runs may use 'จุด' as the noun "point/spot" between two
+        # integers (e.g. 'มี 3 จุด 5 คน' -> 'มีสามจุดห้าคน'). Split them into X and Y
+        # before matching integer tokens.
+        for run_key in [k for k, cnt in runs.items() if cnt > 0 and "จุด" in k]:
+            cnt = runs.pop(run_key)
+            left, right = run_key.split("จุด", 1)
+            if left and left != "ลบ":
+                runs[left] += cnt
+            if right and right != "ลบ":
+                runs[right] += cnt
+
+        # Pass 2: match integer tokens, then allow standalone source 'ลบ' verbs to
+        # satisfy a 'ลบ'-prefixed positive integer ('ลบ 5 ไฟล์' -> 'ลบห้าไฟล์').
+        _match_spoken(integer_items, use_delete_budget=False)
+        if delete_verb_budget > 0:
+            _match_spoken(integer_items, use_delete_budget=True)
 
     nums_ok = not missing_nums and not added_nums
     checks["numbers"] = nums_ok

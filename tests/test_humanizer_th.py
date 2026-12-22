@@ -428,8 +428,13 @@ class TestCheckStructure(unittest.TestCase):
             "100_25_short": ("ราคา 100.25 บาท", "ราคาร้อยจุดสองห้าบาท"),
             "100_25_long": ("ราคา 100.25 บาท", "ราคาหนึ่งร้อยจุดสองห้าบาท"),
             "21_11": ("เวอร์ชัน 21.11", "เวอร์ชันยี่สิบเอ็ดจุดหนึ่งหนึ่ง"),
+            "21_05": ("ค่า 21.05 หน่วย", "ค่ายี่สิบเอ็ดจุดศูนย์ห้าหน่วย"),
             "neg_1_5": ("อุณหภูมิ -1.5 องศา", "อุณหภูมิ ลบหนึ่งจุดห้า องศา"),
             "dot_not_decimal_word": ("มี 2 จุดห้ามจอด", "มีสองจุดห้ามจอด"),
+            "check_3_points": ("ตรวจ 3 จุด", "ตรวจสามจุด"),
+            "noun_dot_3_5": ("มี 3 จุด 5 คน", "มีสามจุดห้าคน"),
+            "noun_dot_1_2": ("พบ 1 จุด 2 ครั้ง", "พบหนึ่งจุดสองครั้ง"),
+            "delete_verb_noun_dot": ("ลบ 3 จุด 5 รายการ", "ลบสามจุดห้ารายการ"),
         }
         for name, (source, edited) in passes.items():
             checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
@@ -445,6 +450,8 @@ class TestCheckStructure(unittest.TestCase):
             "missing_sign": ("อุณหภูมิ -1.5 องศา", "อุณหภูมิ หนึ่งจุดห้า องศา"),
             "ham_after_dot": ("มี 2.5 จุด", "มีสองจุดห้ามจอด"),
             "split_compound_trick": ("มี 2.7 และ 15 ข้อ", "มีสองจุดเจ็ดสิบห้าข้อ"),
+            "noun_dot_wrong_second_int": ("มี 3 จุด 5 คน", "มีสามจุดหกคน"),
+            "decimal_not_reused_as_ints": ("มี 1.5 กับ 1 และ 5 ข้อ", "มีหนึ่งจุดห้าข้อ"),
         }
         for name, (source, edited) in failures.items():
             checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
