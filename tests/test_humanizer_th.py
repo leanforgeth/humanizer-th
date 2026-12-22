@@ -640,7 +640,7 @@ class TestScanThaiSlop(unittest.TestCase):
         dae = scan_thai_slop.scan_text("ได้แก่ CSV, JSON เป็นต้น\n")
         self.assertIn("ORST_DAI_KAE_ETC", {h["rule_id"] for h in dae["hits"]})
 
-        # Verified ORST rule: 'เช่น ... ฯลฯ' is allowed and must not fire high_signal
+        # Keep existing behaviour: 'เช่น ... ฯลฯ' must not fire high_signal
         allowed_etc = scan_thai_slop.scan_text("มีอุปกรณ์หลายชนิด เช่น เมาส์ คีย์บอร์ด ฯลฯ\n")
         self.assertEqual(allowed_etc["summary"]["high_signal"], 0, allowed_etc["hits"])
 
