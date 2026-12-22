@@ -390,6 +390,65 @@ class TestCheckStructure(unittest.TestCase):
         )
         self.assertFalse(checks["numbers"], diffs)
 
+    def test_lop_budget_ignores_non_delete_words(self) -> None:
+        # Item 7: หลบ/กลบ/สลบ/ตลบ/พลบ/ฉลบ and syllables like ชลบุรี must not add to ลบ budget.
+        false_passes = {
+            "hlop": ("เขาหลบแดด 5 นาที", "เขาหลบแดด ลบห้า นาที"),
+            "klop": ("กลบดิน 5 กอง", "กลบดิน ลบห้า กอง"),
+            "salop": ("สลบไป 5 นาที", "สลบไป ลบห้า นาที"),
+            "talop": ("ตลบหลัง 5 รอบ", "ตลบหลัง ลบห้า รอบ"),
+            "phlop": ("พลบค่ำ 5 โมง", "พลบค่ำ ลบห้า โมง"),
+            "chalop": ("ฉลบลง 5 เมตร", "ฉลบลง ลบห้า เมตร"),
+            "chonburi": ("ไปชลบุรี 5 วัน", "ไปชลบุรี ลบห้า วัน"),
+            "hlop_neg_edit": ("อุณหภูมิ -5 องศา", "หลบห้า องศา"),
+        }
+        for name, (source, edited) in false_passes.items():
+            checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
+            self.assertFalse(checks["numbers"], f"{name}: {diffs}")
+
+        # Real delete-verb uses still pass, and positive 5 after หลบ still passes.
+        passes = {
+            "delete_5": ("ลบ 5 ไฟล์", "ลบห้าไฟล์"),
+            "delete_chain": ("ลบ 5 ไฟล์ แล้วลบ 3 โฟลเดอร์", "ลบห้าไฟล์ แล้วลบสามโฟลเดอร์"),
+            "hlop_positive_5": ("หลบแดด 5 นาที", "หลบแดดห้านาที"),
+            "hlop_with_real_neg": ("เขาหลบแดด -5 องศา", "เขาหลบแดด ลบห้า องศา"),
+        }
+        for name, (source, edited) in passes.items():
+            checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
+            self.assertTrue(checks["numbers"], f"{name}: {diffs}")
+
+    def test_script_mode_spoken_decimals(self) -> None:
+        # Item 7: spoken decimals read fractional digits one by one after จุด.
+        passes = {
+            "1_5": ("ใช้เวลา 1.5 ชั่วโมง", "ใช้เวลาหนึ่งจุดห้าชั่วโมง"),
+            "2_75": ("โตขึ้น 2.75 เท่า", "โตขึ้นสองจุดเจ็ดห้าเท่า"),
+            "0_5": ("ห่างกัน 0.5 กิโลเมตร", "ห่างกันศูนย์จุดห้ากิโลเมตร"),
+            "10_05": ("ค่าอยู่ที่ 10.05 หน่วย", "ค่าอยู่ที่สิบจุดศูนย์ห้าหน่วย"),
+            "100_25_short": ("ราคา 100.25 บาท", "ราคาร้อยจุดสองห้าบาท"),
+            "100_25_long": ("ราคา 100.25 บาท", "ราคาหนึ่งร้อยจุดสองห้าบาท"),
+            "21_11": ("เวอร์ชัน 21.11", "เวอร์ชันยี่สิบเอ็ดจุดหนึ่งหนึ่ง"),
+            "neg_1_5": ("อุณหภูมิ -1.5 องศา", "อุณหภูมิ ลบหนึ่งจุดห้า องศา"),
+            "dot_not_decimal_word": ("มี 2 จุดห้ามจอด", "มีสองจุดห้ามจอด"),
+        }
+        for name, (source, edited) in passes.items():
+            checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
+            self.assertTrue(checks["numbers"], f"{name}: {diffs}")
+
+        failures = {
+            "wrong_digit": ("ใช้เวลา 1.5 ชั่วโมง", "ใช้เวลาหนึ่งจุดหกชั่วโมง"),
+            "compound_after_dot": ("โตขึ้น 2.75 เท่า", "โตขึ้นสองจุดเจ็ดสิบห้าเท่า"),
+            "truncated_frac": ("โตขึ้น 2.75 เท่า", "โตขึ้นสองจุดเจ็ดเท่า"),
+            "extra_frac_digit": ("โตขึ้น 2.7 เท่า", "โตขึ้นสองจุดเจ็ดห้าเท่า"),
+            "et_after_dot": ("ค่า 0.21", "ค่าศูนย์จุดสองเอ็ด"),
+            "wrong_sign": ("ใช้เวลา 1.5 ชั่วโมง", "ใช้เวลา ลบหนึ่งจุดห้า ชั่วโมง"),
+            "missing_sign": ("อุณหภูมิ -1.5 องศา", "อุณหภูมิ หนึ่งจุดห้า องศา"),
+            "ham_after_dot": ("มี 2.5 จุด", "มีสองจุดห้ามจอด"),
+            "split_compound_trick": ("มี 2.7 และ 15 ข้อ", "มีสองจุดเจ็ดสิบห้าข้อ"),
+        }
+        for name, (source, edited) in failures.items():
+            checks, diffs = check_structure.compare_tokens(source, edited, mode="script")
+            self.assertFalse(checks["numbers"], f"{name}: {diffs}")
+
     def test_may_and_mai_qualifier_counting(self) -> None:
         # R6: 'ไม่' excludes the 'ยังไม่' it overlaps, and 'อาจารย์' is not 'อาจ'.
         self.assertEqual(dict(check_structure.extract_qualifiers("อาจารย์ที่ปรึกษา")), {})

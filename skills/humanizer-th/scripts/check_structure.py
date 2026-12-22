@@ -45,11 +45,32 @@ THAI_NUMBER_WORDS = (
     "ล้าน",
 )
 
-# A spoken reading may carry an explicit minus ('ลบห้า' for -5). Only spaces and
-# tabs may separate the sign, so 'ลบ' on one line never forms a number with the
-# next line; the gap is stripped before the run is compared.
+THAI_DIGIT_WORDS = {
+    "0": "ศูนย์",
+    "1": "หนึ่ง",
+    "2": "สอง",
+    "3": "สาม",
+    "4": "สี่",
+    "5": "ห้า",
+    "6": "หก",
+    "7": "เจ็ด",
+    "8": "แปด",
+    "9": "เก้า",
+}
+
+# A standalone 'ลบ' (minus or delete verb) must not be the tail of a Thai cluster
+# or leading-consonant word (หลบ, กลบ, สลบ, ตลบ, พลบ, ฉลบ), nor followed by a
+# dependent vowel/tone mark that makes 'บ' the next syllable's onset (ชลบุรี, ดลบันดาล).
+DELETE_VERB_RE = re.compile(r"(?<![กฉตพสห])ลบ(?![\u0E30-\u0E3A\u0E45\u0E47-\u0E4E])")
+
+_NUMBER_WORD_ALT = "|".join(sorted(THAI_NUMBER_WORDS, key=len, reverse=True))
+
+# A spoken reading may carry an explicit minus ('ลบห้า' for -5) and/or a decimal
+# part ('หนึ่งจุดห้า' for 1.5). Only spaces and tabs may separate the sign, so 'ลบ'
+# on one line never forms a number with the next line; the gap is stripped before
+# the run is compared.
 SPOKEN_NUMBER_RUN_RE = re.compile(
-    r"(?:ลบ[ \t]*)?(?:" + "|".join(sorted(THAI_NUMBER_WORDS, key=len, reverse=True)) + ")+"
+    rf"(?:(?<![กฉตพสห])ลบ[ \t]*)?(?:{_NUMBER_WORD_ALT})+(?:จุด(?:{_NUMBER_WORD_ALT})+)?"
 )
 
 # Dependent Thai marks that cannot start a new word. A number-word match directly
@@ -142,6 +163,35 @@ def int_to_thai_spoken(n: int) -> list[str]:
         if short not in variants:
             variants.append(short)
     return variants
+
+
+def number_to_thai_spoken(token: str) -> list[str]:
+    """Return standard Thai spoken word variants for an integer or decimal token.
+
+    Integer parts use int_to_thai_spoken (0 <= n <= 999999). Decimal digits after '.'
+    are read one by one after 'จุด' (e.g. 1.5 -> 'หนึ่งจุดห้า', 2.75 -> 'สองจุดเจ็ดห้า').
+    """
+    cleaned = token.replace(",", "")
+    negative = cleaned.startswith("-")
+    unsigned = cleaned[1:] if negative else cleaned
+
+    if "." in unsigned:
+        int_str, frac_str = unsigned.split(".", 1)
+        if not int_str.isdigit() or not frac_str.isdigit():
+            return []
+        int_readings = int_to_thai_spoken(int(int_str))
+        if not int_readings:
+            return []
+        frac_reading = "".join(THAI_DIGIT_WORDS[ch] for ch in frac_str)
+        readings = [f"{reading}จุด{frac_reading}" for reading in int_readings]
+    else:
+        if not unsigned.isdigit():
+            return []
+        readings = int_to_thai_spoken(int(unsigned))
+
+    if negative:
+        return ["ลบ" + reading for reading in readings]
+    return readings
 
 
 def _extract_frontmatter(text: str) -> tuple[str | None, str]:
@@ -547,6 +597,8 @@ def _extract_spoken_number_runs(text: str) -> Counter[str]:
         if cut == end and end < len(text) and THAI_WORD_CONTINUATION_RE.match(text, end):
             continue
         run = re.sub(r"\s+", "", match.group(0)[: cut - match.start()])
+        if run.endswith("จุด"):
+            run = run[:-3]
         if not run or run == "ลบ":
             continue
         runs[run] += 1
@@ -581,24 +633,24 @@ def compare_tokens(
         edited_prose = _prose_for_tokens(edited_text)
         runs = _extract_spoken_number_runs(edited_prose)
         # 'ลบ' is also the ordinary verb 'delete', so the source document's own use
-        # of it may let a ลบ-prefixed run stand for a positive number, once per use.
-        delete_verb_budget = _prose_for_tokens(source_text).count("ลบ")
-        int_items = [
-            (tok, int(tok.replace(",", "")))
-            for tok in missing_nums
-            if tok.replace(",", "").lstrip("-").isdigit()
-        ]
-        int_items.sort(key=lambda pair: (-pair[1], -len(pair[0]), pair[0]))
+        # of standalone 'ลบ' (excluding หลบ/กลบ/สลบ/ตลบ/พลบ/ฉลบ and syllables like ชลบุรี)
+        # may let a ลบ-prefixed run stand for a positive number, once per use.
+        delete_verb_budget = len(DELETE_VERB_RE.findall(_prose_for_tokens(source_text)))
+        spoken_items: list[tuple[str, bool, bool, list[str]]] = []
+        for tok in missing_nums:
+            variants = number_to_thai_spoken(tok)
+            if not variants:
+                continue
+            cleaned = tok.replace(",", "")
+            is_negative = cleaned.startswith("-")
+            is_positive = not is_negative and any(ch in "123456789" for ch in cleaned)
+            spoken_items.append(
+                (tok, is_negative, is_positive, sorted(variants, key=len, reverse=True))
+            )
+        spoken_items.sort(key=lambda item: (-len(item[3][0]), -len(item[0]), item[0]))
 
-        for token, val in int_items:
+        for token, _is_neg, _is_pos, variants in spoken_items:
             count = missing_nums[token]
-            if val < 0:
-                variants = [
-                    "ลบ" + reading for reading in int_to_thai_spoken(abs(val))
-                ]
-            else:
-                variants = int_to_thai_spoken(val)
-            variants = sorted(variants, key=len, reverse=True)
             matched_count = 0
             for variant in variants:
                 while count > 0 and runs.get(variant, 0) > 0:
@@ -612,13 +664,12 @@ def compare_tokens(
                     del missing_nums[token]
 
         # Second pass: 'ลบ 5 ไฟล์' rewritten as 'ลบห้าไฟล์' keeps the verb ลบ and
-        # spells out a positive 5. Only allowed while the source itself used ลบ.
+        # spells out a positive 5. Only allowed while the source itself used standalone ลบ.
         if delete_verb_budget > 0:
-            for token, val in int_items:
-                if val <= 0 or token not in missing_nums:
+            for token, _is_neg, is_positive, variants in spoken_items:
+                if not is_positive or token not in missing_nums:
                     continue
                 count = missing_nums[token]
-                variants = sorted(int_to_thai_spoken(val), key=len, reverse=True)
                 matched_count = 0
                 for variant in variants:
                     delete_key = "ลบ" + variant
