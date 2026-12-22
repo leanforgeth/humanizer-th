@@ -633,6 +633,53 @@ class TestScanThaiSlop(unittest.TestCase):
         dae = scan_thai_slop.scan_text("ได้แก่ CSV, JSON เป็นต้น\n")
         self.assertIn("ORST_DAI_KAE_ETC", {h["rule_id"] for h in dae["hits"]})
 
+        # Verified ORST rule: 'เช่น ... ฯลฯ' is allowed and must not fire high_signal
+        allowed_etc = scan_thai_slop.scan_text("มีอุปกรณ์หลายชนิด เช่น เมาส์ คีย์บอร์ด ฯลฯ\n")
+        self.assertEqual(allowed_etc["summary"]["high_signal"], 0, allowed_etc["hits"])
+
+    def test_tech_calque_and_docs_english_rules(self) -> None:
+        # Positive controls: bad sentence from brief hits context_clue; good sentence hits 0.
+        bad_dev = (
+            "ยังไม่ต้องผสานคำขอดึง #412 เพราะการล้างหน่วยความจำแคชบนระบบจำลองยังไม่เสถียร "
+            "รอแก้ภาวะแข่งขันก่อน แล้วค่อยปรับใช้ไปยังสภาพแวดล้อมการผลิต"
+        )
+        bad_res = scan_thai_slop.scan_text(bad_dev)
+        self.assertEqual(bad_res["summary"]["high_signal"], 0, bad_res["hits"])
+        self.assertGreaterEqual(bad_res["summary"]["context_clue"], 4, bad_res["hits"])
+        bad_ids = {h["rule_id"] for h in bad_res["hits"]}
+        self.assertIn("TECH_TERM_CALQUE", bad_ids)
+        self.assertIn("TECH_RACE_CONDITION_CALQUE", bad_ids)
+
+        good_dev = (
+            "ยังไม่ต้อง merge PR #412 เพราะ cache invalidation บน staging ยังไม่เสถียร "
+            "รอแก้ race condition ก่อน แล้วค่อย deploy ขึ้น production"
+        )
+        good_res = scan_thai_slop.scan_text(good_dev)
+        self.assertEqual(good_res["summary"]["total"], 0, good_res["hits"])
+
+        # Positive controls for docs-English sentence calques
+        docs_calques = {
+            "DOCS_ALLOWS_YOU_TO": "แฟล็กนี้อนุญาตให้คุณดูผลลัพธ์ก่อนเขียนไฟล์",
+            "DOCS_MAKE_SURE": "ตรวจสอบให้แน่ใจว่าคุณได้ติดตั้ง Node แล้ว",
+            "DOCS_ERROR_THROWN": "หากส่งค่าว่างเข้ามา ข้อผิดพลาดจะถูกโยนออกมา",
+            "DOCS_TRANSLATIONESE_CLAUSE": "ฟังก์ชันคืนค่ากลับมาซึ่งรายการในโฟลเดอร์ที่ซึ่งเก็บไฟล์ ในกรณีที่คุณต้องการที่จะรันเทสต์",
+        }
+        for rule_id, sample in docs_calques.items():
+            res = scan_thai_slop.scan_text(sample)
+            self.assertEqual(res["summary"]["high_signal"], 0, (rule_id, res["hits"]))
+            self.assertIn(rule_id, {h["rule_id"] for h in res["hits"]}, (rule_id, res["hits"]))
+
+        # Negative controls: bare ambiguous words, business competition, and real permission uses
+        negative_controls = (
+            "ผู้จัดการสาขาแจ้งว่าภาวะแข่งขันในตลาดกาแฟช่วงนี้สูงมาก ทีมจึงปรับใช้โปรโมชันใหม่ตามคำขอของลูกค้า",
+            "บริษัทเผชิญภาวะแข่งขันทางธุรกิจและภาวะแข่งขันด้านราคา ท่ามกลางภาวะแข่งขันที่รุนแรง",
+            "ผู้ดูแลระบบอนุญาตให้บัญชีนี้เข้าถึงรายงานได้ และคุณสามารถเปลี่ยนรหัสผ่านเองได้",
+            "ก่อนอัปเกรดเซิร์ฟเวอร์ ให้สำรองข้อมูลฐานข้อมูลลงไฟล์แยกไว้ก่อน",
+        )
+        for sample in negative_controls:
+            res = scan_thai_slop.scan_text(sample)
+            self.assertEqual(res["summary"]["total"], 0, (sample, res["hits"]))
+
     def test_tra_karn_compounds_do_not_fire_periphrastic_wrapper(self) -> None:
         # A12: ทำการตลาด/เกษตร/บ้าน/ประมง are standalone verbs, not 'ทำการ + verb'.
         clean = "ทีมทำการตลาด ทำการเกษตร ทำการบ้าน และทำการประมง"
