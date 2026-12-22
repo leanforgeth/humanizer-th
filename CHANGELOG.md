@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0
+
+Natural Thai for technical and developer writing, Thai trigger discovery, ORST Pattern 24 verification, and `check_structure.py` script-mode fixes.
+
+- **Skill (`SKILL.md`):** Added the Thai/English tech-term decision rule and guards for both editing and direct agent replies, linked `references/tech-writing.md`, and added Thai trigger words (`ขัดเกลา`, `เกลาสำนวน`) inside the 260-character `description` limit across all synced manifests.
+- **New reference (`references/tech-writing.md`):** Documented the decision rule (grating calques → English even without an English gloss, established Thai stays Thai, dual-form consistency, and keep English for new/unfamiliar terms), guards, a non-exhaustive 18-row calibration table, docs-English sentence calques (`อนุญาตให้คุณ`, `ตรวจสอบให้แน่ใจว่า`, `คุณสามารถ`, `ข้อผิดพลาดถูกโยน`, `คืนค่ากลับมาซึ่ง`, `ที่ซึ่ง`, `ในกรณีที่คุณต้องการที่จะ`), short examples for six dev document types, and mixed-script mechanics.
+- **References (`thai-patterns.md`, `registers-and-voice.md`):** Updated Pattern 23 to restore English on calque-only input and resolve the `cache`/`แคช` contradiction, clarified Pattern 24 (`เช่น ... ฯลฯ` allowed vs `เช่น ... เป็นต้น` redundant) after verifying primary Royal Society of Thailand (`orst.go.th`) sources, and separated dev readers from general readers in the technical register.
+- **`scan_thai_slop.py`:** Added advisory `context_clue` rules for a small set of low-ambiguity tech calques (with a business-competition guard on `ภาวะแข่งขัน` and no bare ambiguous words) and safe docs-English sentence calques while keeping `high_signal == 0` across all six negative-control registers.
+- **`check_structure.py` script mode:** Added spoken decimal support (`1.5` → `หนึ่งจุดห้า`, `2.75` → `สองจุดเจ็ดห้า`, rejecting wrong readings) and bounded the `ลบ` delete-verb budget and spoken negative prefix so `หลบ`/`กลบ`/`สลบ`/`ตลบ`/`พลบ`/`ฉลบ` and syllables like `ชลบุรี` no longer allow false passes.
+- **Tests and docs:** Added unit tests for the new scanner and script-mode rules, added 6 semantic cases (`C23`–`C28`, 28 total) in `tests/fixtures/cases.json` including unlisted calques to verify rule generalisation, and updated `README.md`, `README.th.md`, and `tests/README.md`.
+- Bumped synchronized package and plugin manifests (`SKILL.md`, `package.json`, `.claude-plugin/*`, `.cursor-plugin/*`) to `1.2.0`.
+
 ## 1.1.0
 
 Trust-boundary, validator, scanner and installer hardening, with an offline CI matrix and synced Thai documentation.
