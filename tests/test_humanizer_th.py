@@ -676,12 +676,23 @@ class TestScanThaiSlop(unittest.TestCase):
             self.assertEqual(res["summary"]["high_signal"], 0, (rule_id, res["hits"]))
             self.assertIn(rule_id, {h["rule_id"] for h in res["hits"]}, (rule_id, res["hits"]))
 
-        # Negative controls: bare ambiguous words, business competition, and real permission uses
+        # Standalone positive control for ที่ซึ่ง after ordinary noun
+        folder_where = scan_thai_slop.scan_text("โฟลเดอร์ที่ซึ่งเก็บไฟล์")
+        self.assertIn(
+            "DOCS_TRANSLATIONESE_CLAUSE",
+            {h["rule_id"] for h in folder_where["hits"]},
+            folder_where["hits"],
+        )
+
+        # Negative controls: bare ambiguous words, business competition, ordinary Thai
+        # compounds ending in ที่ + ซึ่ง, คำขอดึงดูด, and real permission uses
         negative_controls = (
             "ผู้จัดการสาขาแจ้งว่าภาวะแข่งขันในตลาดกาแฟช่วงนี้สูงมาก ทีมจึงปรับใช้โปรโมชันใหม่ตามคำขอของลูกค้า",
             "บริษัทเผชิญภาวะแข่งขันทางธุรกิจและภาวะแข่งขันด้านราคา ท่ามกลางภาวะแข่งขันที่รุนแรง",
             "ผู้ดูแลระบบอนุญาตให้บัญชีนี้เข้าถึงรายงานได้ และคุณสามารถเปลี่ยนรหัสผ่านเองได้",
             "ก่อนอัปเกรดเซิร์ฟเวอร์ ให้สำรองข้อมูลฐานข้อมูลลงไฟล์แยกไว้ก่อน",
+            "พื้นที่ซึ่งไม่มีไฟ สถานที่ซึ่งปลอดภัย เจ้าหน้าที่ซึ่งดูแล หน้าที่ซึ่งต้องทำ",
+            "แคมเปญนี้ใช้คำขอดึงดูดความสนใจจากผู้ร่วมงาน",
         )
         for sample in negative_controls:
             res = scan_thai_slop.scan_text(sample)
