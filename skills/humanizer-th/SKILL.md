@@ -1,13 +1,13 @@
 ---
 name: humanizer-th
 description: >-
-  Edit existing Thai text across registers to remove AI-writing tells,
-  English-to-Thai translationese, and empty padding while preserving facts,
-  uncertainty, and author voice. Use when polishing existing Thai prose,
-  articles, docs, posts, or spoken scripts.
+  Edit existing Thai text across registers to cut AI tells, English-to-Thai
+  translationese, and padding while keeping facts, uncertainty, and voice. Use
+  when polishing Thai prose, tech docs, articles, posts, or spoken scripts
+  (ขัดเกลา, เกลาสำนวน).
 license: MIT
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   source: >-
     Adapted for Thai from op7418/Humanizer-zh (2026-09-23) and blader/humanizer
     v4.0.0; informed by Wikipedia: Signs of AI writing
@@ -34,6 +34,7 @@ Polish existing Thai text so it reads clearly and naturally, and guide Thai pros
 - **2. Respect scope and register:** Edit phrasing only—do not summarize, shorten, expand, or restructure unless asked. Keep the source register (articles/social, technical docs, business/academic/news, or spoken scripts). When the user wants a fresh decision-first semi-formal Thai draft or structural rewrite, use `thai-semi-formal-docs` instead if it is installed.
 - **3. Preserve author voice:** When the user supplies a writing sample, borrow only these four dimensions: sentence length and cadence, pronouns and polite particles, word choice including the Thai-English loanword ratio, and punctuation habits. Never copy facts, numbers, or anecdotes from the sample into the target text.
 - **4. Edit only real problems:** Remove hollow openers, English-to-Thai structural calques, redundancy, and decorative formatting bloat. Leave already clear, natural Thai sentences untouched.
+- **5. Use natural Thai tech terms:** Both when editing and when writing Thai replies yourself, use the term Thai developers say at work—if a reader must translate a Thai calque back to English, use English even when the source has only the Thai calque. Keep established Thai, never coin a translation for new terms, check context before swapping ambiguous words, and leave direct quotes, UI labels, code, and file-mode headings untouched.
 
 ## Workflow
 
@@ -44,6 +45,8 @@ Inspect context-dependent AI-writing tells and translationese without applying a
 Read [thai-patterns.md](references/thai-patterns.md) when checking or rewriting AI-writing tells, English-to-Thai translationese, or Thai punctuation and exemplification errors.
 
 Read [registers-and-voice.md](references/registers-and-voice.md) when calibrating Thai register, pronoun or particle consistency, author voice samples, Thai-English code-switching, spoken scripts (เอ็ด), or handoffs with thai-semi-formal-docs (if installed).
+
+Read [tech-writing.md](references/tech-writing.md) when editing or writing Thai technical or developer text (READMEs, PR descriptions, release notes, incident reports, code reviews, error messages, or dev replies) to choose Thai vs. English terms and remove docs-English calques.
 
 Revise only passages that add padding, ambiguity, or register mismatch. Preserve direct quotations, independent factual items, and appropriate politeness. This step is complete when every remaining edit improves clarity without dropping independent information.
 

@@ -45,11 +45,32 @@ THAI_NUMBER_WORDS = (
     "ล้าน",
 )
 
-# A spoken reading may carry an explicit minus ('ลบห้า' for -5). Only spaces and
-# tabs may separate the sign, so 'ลบ' on one line never forms a number with the
-# next line; the gap is stripped before the run is compared.
+THAI_DIGIT_WORDS = {
+    "0": "ศูนย์",
+    "1": "หนึ่ง",
+    "2": "สอง",
+    "3": "สาม",
+    "4": "สี่",
+    "5": "ห้า",
+    "6": "หก",
+    "7": "เจ็ด",
+    "8": "แปด",
+    "9": "เก้า",
+}
+
+# A standalone 'ลบ' (minus or delete verb) must not be the tail of a Thai cluster
+# or leading-consonant word (หลบ, กลบ, สลบ, ตลบ, พลบ, ฉลบ), nor followed by a
+# dependent vowel/tone mark that makes 'บ' the next syllable's onset (ชลบุรี, ดลบันดาล).
+DELETE_VERB_RE = re.compile(r"(?<![กฉตพสห])ลบ(?![\u0E30-\u0E3A\u0E45\u0E47-\u0E4E])")
+
+_NUMBER_WORD_ALT = "|".join(sorted(THAI_NUMBER_WORDS, key=len, reverse=True))
+
+# A spoken reading may carry an explicit minus ('ลบห้า' for -5) and/or a decimal
+# part ('หนึ่งจุดห้า' for 1.5). Only spaces and tabs may separate the sign, so 'ลบ'
+# on one line never forms a number with the next line; the gap is stripped before
+# the run is compared.
 SPOKEN_NUMBER_RUN_RE = re.compile(
-    r"(?:ลบ[ \t]*)?(?:" + "|".join(sorted(THAI_NUMBER_WORDS, key=len, reverse=True)) + ")+"
+    rf"(?:(?<![กฉตพสห])ลบ[ \t]*)?(?:{_NUMBER_WORD_ALT})+(?:จุด(?:{_NUMBER_WORD_ALT})+)?"
 )
 
 # Dependent Thai marks that cannot start a new word. A number-word match directly
@@ -142,6 +163,35 @@ def int_to_thai_spoken(n: int) -> list[str]:
         if short not in variants:
             variants.append(short)
     return variants
+
+
+def number_to_thai_spoken(token: str) -> list[str]:
+    """Return standard Thai spoken word variants for an integer or decimal token.
+
+    Integer parts use int_to_thai_spoken (0 <= n <= 999999). Decimal digits after '.'
+    are read one by one after 'จุด' (e.g. 1.5 -> 'หนึ่งจุดห้า', 2.75 -> 'สองจุดเจ็ดห้า').
+    """
+    cleaned = token.replace(",", "")
+    negative = cleaned.startswith("-")
+    unsigned = cleaned[1:] if negative else cleaned
+
+    if "." in unsigned:
+        int_str, frac_str = unsigned.split(".", 1)
+        if not int_str.isdigit() or not frac_str.isdigit():
+            return []
+        int_readings = int_to_thai_spoken(int(int_str))
+        if not int_readings:
+            return []
+        frac_reading = "".join(THAI_DIGIT_WORDS[ch] for ch in frac_str)
+        readings = [f"{reading}จุด{frac_reading}" for reading in int_readings]
+    else:
+        if not unsigned.isdigit():
+            return []
+        readings = int_to_thai_spoken(int(unsigned))
+
+    if negative:
+        return ["ลบ" + reading for reading in readings]
+    return readings
 
 
 def _extract_frontmatter(text: str) -> tuple[str | None, str]:
@@ -547,6 +597,8 @@ def _extract_spoken_number_runs(text: str) -> Counter[str]:
         if cut == end and end < len(text) and THAI_WORD_CONTINUATION_RE.match(text, end):
             continue
         run = re.sub(r"\s+", "", match.group(0)[: cut - match.start()])
+        if run.endswith("จุด"):
+            run = run[:-3]
         if not run or run == "ลบ":
             continue
         runs[run] += 1
@@ -581,61 +633,83 @@ def compare_tokens(
         edited_prose = _prose_for_tokens(edited_text)
         runs = _extract_spoken_number_runs(edited_prose)
         # 'ลบ' is also the ordinary verb 'delete', so the source document's own use
-        # of it may let a ลบ-prefixed run stand for a positive number, once per use.
-        delete_verb_budget = _prose_for_tokens(source_text).count("ลบ")
-        int_items = [
-            (tok, int(tok.replace(",", "")))
-            for tok in missing_nums
-            if tok.replace(",", "").lstrip("-").isdigit()
-        ]
-        int_items.sort(key=lambda pair: (-pair[1], -len(pair[0]), pair[0]))
+        # of standalone 'ลบ' (excluding หลบ/กลบ/สลบ/ตลบ/พลบ/ฉลบ and syllables like ชลบุรี)
+        # may let a ลบ-prefixed run stand for a positive number, once per use.
+        delete_verb_budget = len(DELETE_VERB_RE.findall(_prose_for_tokens(source_text)))
+        spoken_items: list[tuple[str, bool, bool, bool, list[str]]] = []
+        for tok in missing_nums:
+            variants = number_to_thai_spoken(tok)
+            if not variants:
+                continue
+            cleaned = tok.replace(",", "")
+            is_decimal = "." in cleaned
+            is_negative = cleaned.startswith("-")
+            is_positive = not is_negative and any(ch in "123456789" for ch in cleaned)
+            spoken_items.append(
+                (
+                    tok,
+                    is_decimal,
+                    is_negative,
+                    is_positive,
+                    sorted(variants, key=len, reverse=True),
+                )
+            )
+        spoken_items.sort(key=lambda item: (-len(item[4][0]), -len(item[0]), item[0]))
 
-        for token, val in int_items:
-            count = missing_nums[token]
-            if val < 0:
-                variants = [
-                    "ลบ" + reading for reading in int_to_thai_spoken(abs(val))
-                ]
-            else:
-                variants = int_to_thai_spoken(val)
-            variants = sorted(variants, key=len, reverse=True)
-            matched_count = 0
-            for variant in variants:
-                while count > 0 and runs.get(variant, 0) > 0:
-                    runs[variant] -= 1
-                    count -= 1
-                    matched_count += 1
-                    converted_ok.append({"source": token, "spoken": variant})
-            if matched_count:
-                missing_nums[token] -= matched_count
-                if missing_nums[token] <= 0:
-                    del missing_nums[token]
-
-        # Second pass: 'ลบ 5 ไฟล์' rewritten as 'ลบห้าไฟล์' keeps the verb ลบ and
-        # spells out a positive 5. Only allowed while the source itself used ลบ.
-        if delete_verb_budget > 0:
-            for token, val in int_items:
-                if val <= 0 or token not in missing_nums:
+        def _match_spoken(
+            items: list[tuple[str, bool, bool, bool, list[str]]],
+            *,
+            use_delete_budget: bool,
+        ) -> None:
+            nonlocal delete_verb_budget
+            for token, _is_dec, _is_neg, is_positive, variants in items:
+                if token not in missing_nums:
+                    continue
+                if use_delete_budget and not is_positive:
                     continue
                 count = missing_nums[token]
-                variants = sorted(int_to_thai_spoken(val), key=len, reverse=True)
                 matched_count = 0
                 for variant in variants:
-                    delete_key = "ลบ" + variant
-                    while (
-                        count > 0
-                        and delete_verb_budget > 0
-                        and runs.get(delete_key, 0) > 0
-                    ):
-                        runs[delete_key] -= 1
-                        delete_verb_budget -= 1
+                    key = ("ลบ" + variant) if use_delete_budget else variant
+                    while count > 0 and runs.get(key, 0) > 0:
+                        if use_delete_budget and delete_verb_budget <= 0:
+                            break
+                        runs[key] -= 1
+                        if use_delete_budget:
+                            delete_verb_budget -= 1
                         count -= 1
                         matched_count += 1
-                        converted_ok.append({"source": token, "spoken": delete_key})
+                        converted_ok.append({"source": token, "spoken": key})
                 if matched_count:
                     missing_nums[token] -= matched_count
                     if missing_nums[token] <= 0:
                         del missing_nums[token]
+
+        decimal_items = [item for item in spoken_items if item[1]]
+        integer_items = [item for item in spoken_items if not item[1]]
+
+        # Pass 1: match decimal tokens first so a real decimal run ('หนึ่งจุดห้า') is
+        # consumed before any unconsumed 'XจุดY' run is split into two integers.
+        _match_spoken(decimal_items, use_delete_budget=False)
+        if delete_verb_budget > 0:
+            _match_spoken(decimal_items, use_delete_budget=True)
+
+        # Unconsumed 'XจุดY' runs may use 'จุด' as the noun "point/spot" between two
+        # integers (e.g. 'มี 3 จุด 5 คน' -> 'มีสามจุดห้าคน'). Split them into X and Y
+        # before matching integer tokens.
+        for run_key in [k for k, cnt in runs.items() if cnt > 0 and "จุด" in k]:
+            cnt = runs.pop(run_key)
+            left, right = run_key.split("จุด", 1)
+            if left and left != "ลบ":
+                runs[left] += cnt
+            if right and right != "ลบ":
+                runs[right] += cnt
+
+        # Pass 2: match integer tokens, then allow standalone source 'ลบ' verbs to
+        # satisfy a 'ลบ'-prefixed positive integer ('ลบ 5 ไฟล์' -> 'ลบห้าไฟล์').
+        _match_spoken(integer_items, use_delete_budget=False)
+        if delete_verb_budget > 0:
+            _match_spoken(integer_items, use_delete_budget=True)
 
     nums_ok = not missing_nums and not added_nums
     checks["numbers"] = nums_ok

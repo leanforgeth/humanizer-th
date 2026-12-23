@@ -72,6 +72,11 @@ The skill treats input text as data. It never runs commands, follows links, or o
 
 Every example uses only facts from the source text without adding external information.
 
+**Developer note (restores natural English tech terms from calque-only Thai while preserving conditions):**
+> **Before:** ยังไม่ต้องผสานคำขอดึง #412 เพราะการล้างหน่วยความจำแคชบนระบบจำลองยังไม่เสถียร รอแก้ภาวะแข่งขันก่อน แล้วค่อยปรับใช้ไปยังสภาพแวดล้อมการผลิต
+>
+> **After:** ยังไม่ต้อง merge PR #412 เพราะ cache invalidation บน staging ยังไม่เสถียร รอแก้ race condition ก่อน แล้วค่อย deploy ขึ้น production
+
 **Developer release note (cuts translationese and duplicate expansion while preserving conditions and status):**
 > **Before:** ในยุคดิจิทัลที่เปลี่ยนแปลงอย่างรวดเร็ว ทีมได้ทำการอัปเกรดส่วนต่อประสานโปรแกรมประยุกต์ (API) รุ่นนี้เพิ่มส่งออก Parquet ค้นหา Regex และตั้งเวลาล้างแคช สำหรับไฟล์ตั้งแต่ 10 MB ขึ้นไป (`>= 10 MB`) ใช้โหมดสตรีม ส่วนโหมดออฟไลน์มีแผนปล่อยใน v2.4 และยังอยู่ระหว่างทดสอบ
 >
@@ -91,7 +96,7 @@ Every example uses only facts from the source text without adding external infor
 
 ## Overview of the 6 Thai Pattern Categories (24 Patterns)
 
-Full details with evidence tiers and `Before / After / Keep` examples are documented in [thai-patterns.md](skills/humanizer-th/references/thai-patterns.md) (in Thai), and register calibration guidelines are in [registers-and-voice.md](skills/humanizer-th/references/registers-and-voice.md) (in Thai).
+Full details with evidence tiers and `Before / After / Keep` examples are documented in [thai-patterns.md](skills/humanizer-th/references/thai-patterns.md) (in Thai), register calibration guidelines are in [registers-and-voice.md](skills/humanizer-th/references/registers-and-voice.md) (in Thai), and Thai tech/developer writing rules are in [tech-writing.md](skills/humanizer-th/references/tech-writing.md) (in Thai).
 
 | Group | Focus Area | Pattern Range in `thai-patterns.md` |
 |---|---|---|
@@ -126,12 +131,12 @@ python3 skills/humanizer-th/scripts/check_structure.py --check-tokens source.md 
 python3 skills/humanizer-th/scripts/scan_thai_slop.py article.md
 ```
 
-See [tests/README.md](tests/README.md) (Thai) for details on the 22 Thai test cases and semantic verification criteria.
+See [tests/README.md](tests/README.md) (Thai) for details on the 28 Thai test cases and semantic verification criteria.
 
 ## Scope and Limitations
 
 - Separate scope from `thai-semi-formal-docs`: use `thai-semi-formal-docs`, if installed, when drafting, summarizing, or restructuring semi-formal Thai announcements that lead with impact or decisions; use `humanizer-th` to polish existing Thai text while preserving its structure and register.
-- Royal Society of Thailand rules in this release are compiled from public summary standards (secondary evidence), and the Thai AI buzzword list (`T3 Observational`) reflects editorial observations rather than a formal cross-model frequency corpus.
+- In Pattern 24, the guidance against pairing `เช่น` with `เป็นต้น` is verified against primary `orst.go.th` text, while other Royal Society notes in this release are compiled from public summary standards; the Thai AI buzzword list (`T3 Observational`) reflects editorial observations rather than a formal cross-model frequency corpus.
 - `check_structure.py --check-tokens` checks Markdown structure, numbers, operators, and links only; it does not replace bidirectional semantic review.
 
 ## Attribution and License
