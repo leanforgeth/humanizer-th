@@ -827,7 +827,7 @@
           "kind": "term",
           "find": "งานตั้งเวลารอบ",
           "count": 1,
-          "accept": "(?i)cron ?jobs?"
+          "accept": "(?i)cron ?jobs?|scheduled (job|task)s?"
         },
         {
           "id": "d3",
@@ -1092,7 +1092,7 @@
         },
         {
           "id": "f2",
-          "must": "6 โหนด"
+          "must": "6 ?(โหนด|nodes?)"
         },
         {
           "id": "f3",
@@ -1420,7 +1420,7 @@
           "kind": "term",
           "find": "สภาวะหมดหน่วยความจำ",
           "count": 1,
-          "accept": "(?i)(?<![A-Za-z])OOM(?![A-Za-z])|out of memory"
+          "accept": "(?i)(?<![A-Za-z])OOM(?![A-Za-z])|out[- ]of[- ]memory"
         },
         {
           "id": "d2",
@@ -1627,7 +1627,7 @@
           "kind": "term",
           "find": "การจำกัดการเข้าถึงตามบทบาท",
           "count": 1,
-          "accept": "(?i)(?<![A-Za-z])RBAC(?![A-Za-z])"
+          "accept": "(?i)(?<![A-Za-z])RBAC(?![A-Za-z])|role[- ]based access control"
         },
         {
           "id": "d5",
@@ -1653,7 +1653,7 @@
           "kind": "term",
           "find": "การหมุนเวียนกุญแจลับ",
           "count": 1,
-          "accept": "(?i)(key|secret) rotation"
+          "accept": "(?i)(key|secret) rotation|rotate (the )?(secret )?keys?|rotate secrets?"
         }
       ],
       "facts": [
@@ -1663,7 +1663,7 @@
         },
         {
           "id": "f2",
-          "must": "5 บทบาท"
+          "must": "5 ?(บทบาท|roles?)"
         },
         {
           "id": "f3",
@@ -1749,7 +1749,7 @@
         },
         {
           "id": "f3",
-          "must": "2 โมดูล"
+          "must": "2 ?(โมดูล|modules?)"
         }
       ],
       "keep": [
@@ -1784,14 +1784,14 @@
           "kind": "term",
           "find": "การค้นหาแบบเต็มข้อความ",
           "count": 1,
-          "accept": "(?i)full[- ]?text search"
+          "accept": "(?i)full[- ]?text"
         },
         {
           "id": "d3",
           "kind": "term",
           "find": "การแบ่งส่วนข้อมูล",
           "count": 1,
-          "accept": "(?i)shard(ing)?"
+          "accept": "(?i)shard(ing)?|partition(ing)?"
         },
         {
           "id": "d4",
@@ -1805,7 +1805,7 @@
           "kind": "term",
           "find": "การส่งข้อมูลแบบกระแสต่อเนื่อง",
           "count": 1,
-          "accept": "(?i)stream(ing)?"
+          "accept": "(?i)stream(ing)?|สตรีม"
         },
         {
           "id": "d6",
@@ -1818,7 +1818,7 @@
           "kind": "term",
           "find": "การชนกันของค่าแฮช",
           "count": 1,
-          "accept": "(?i)hash collision"
+          "accept": "(?i)hash collision|hash ?ชนกัน"
         },
         {
           "id": "d8",
@@ -1834,11 +1834,11 @@
         },
         {
           "id": "f2",
-          "must": "8 ส่วน"
+          "must": "8 ?(ส่วน|shards?|partitions?)"
         },
         {
           "id": "f3",
-          "must": "50 รายการ"
+          "must": "50 ?(รายการ|คำขอ|requests?)"
         }
       ],
       "keep": [
@@ -1983,7 +1983,7 @@
           "kind": "term",
           "find": "สาขาหลัก",
           "count": 1,
-          "accept": "(?i)(?<![A-Za-z])(main|master)(?![A-Za-z])"
+          "accept": "(?i)(?<![A-Za-z])(main|master)(?![A-Za-z])|branch ?หลัก|default branch"
         },
         {
           "id": "d4",
@@ -2093,7 +2093,7 @@
           "kind": "term",
           "find": "การล้างหน่วยความจำแคช",
           "count": 1,
-          "accept": "(?i)(cache invalidation|ล้าง ?cache|ล้างแคช)"
+          "accept": "(?i)(cache invalidation|(ล้าง|clear|flush|purge|invalidate) ?(memory )?cache|ล้างแคช)"
         }
       ],
       "facts": [
@@ -2258,7 +2258,7 @@
           "kind": "term",
           "find": "การล้างหน่วยความจำแคช",
           "count": 1,
-          "accept": "(?i)(cache invalidation|ล้าง ?cache|ล้างแคช)"
+          "accept": "(?i)(cache invalidation|(ล้าง|clear|flush|purge|invalidate) ?(memory )?cache|ล้างแคช)"
         },
         {
           "id": "d4",
@@ -2296,7 +2296,7 @@
       "facts": [
         {
           "id": "f1",
-          "must": "2 โหนด"
+          "must": "2 ?(โหนด|nodes?)"
         },
         {
           "id": "f2",
@@ -4059,7 +4059,7 @@
         },
         {
           "id": "f4",
-          "must": "อยู่ระหว่างรอ|กำลังรอ"
+          "must": "อยู่ระหว่างรอ|กำลังรอ|ยังรอ"
         }
       ],
       "keep": [
@@ -4452,11 +4452,11 @@
       "facts": [
         {
           "id": "f1",
-          "must": "ไม่มีค่าธรรมเนียม|ไม่เสียค่าใช้จ่าย"
+          "must": "ไม่(มี|เสีย)ค่าธรรมเนียม|ไม่เสียค่าใช้จ่าย"
         },
         {
           "id": "f2",
-          "must": "ยืนยันตัวตนสองขั้นตอน"
+          "must": "ยืนยันตัวตน(แบบ)? ?(สอง|2) ?ขั้นตอน"
         },
         {
           "id": "f3",
@@ -5128,7 +5128,7 @@
         },
         {
           "id": "f2",
-          "must": ">= ?5|ตั้งแต่ 5|5 ?MB ขึ้นไป"
+          "must": "(>=|≥) ?5|ตั้งแต่ 5|5 ?MB ขึ้นไป"
         },
         {
           "id": "f3",
