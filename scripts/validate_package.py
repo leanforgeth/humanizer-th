@@ -21,9 +21,9 @@ FORBIDDEN_TOP_YAML_KEYS = {"allowed-tools", "version", "compatibility"}
 STDLIB_FALLBACK = frozenset(
     """
     __future__ argparse ast collections contextlib copy dataclasses datetime difflib
-    enum functools glob hashlib io itertools json locale os pathlib platform re shutil
-    stat string subprocess sys tarfile tempfile textwrap time typing unicodedata
-    unittest warnings zipfile
+    enum functools glob hashlib io itertools json locale math os pathlib platform random
+    re shutil stat string subprocess sys tarfile tempfile textwrap time typing
+    unicodedata unittest warnings zipfile
     """.split()
 )
 
