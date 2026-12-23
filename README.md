@@ -151,7 +151,7 @@ See [tests/README.md](tests/README.md) (Thai) for details on the 33 Thai test ca
 
 ## Scope and Limitations
 
-- Separate scope from `thai-semi-formal-docs`: use `thai-semi-formal-docs`, if installed, when drafting, summarizing, or restructuring semi-formal Thai announcements that lead with impact or decisions; use `humanizer-th` to polish, translate, or draft natural Thai while preserving structure and register.
+- Separate scope from `thai-semi-formal-docs`: use `thai-semi-formal-docs`, if installed, when drafting, summarizing, or restructuring semi-formal Thai announcements that lead with impact or decisions; use `humanizer-th` to polish existing Thai text while preserving its structure and register, to translate into Thai, or to write other Thai text naturally.
 - In Pattern 24, the guidance against pairing `เช่น` with `เป็นต้น` is verified against primary `orst.go.th` text, while other Royal Society notes in this release are compiled from public summary standards; the Thai AI buzzword list (`T3 Observational`) reflects editorial observations rather than a formal cross-model frequency corpus.
 - `check_structure.py --check-tokens` checks Markdown structure, numbers, operators, and links only; it does not replace bidirectional semantic review.
 
