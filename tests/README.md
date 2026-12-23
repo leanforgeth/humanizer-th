@@ -1,6 +1,6 @@
 # แนวทางทดสอบ `humanizer-th`
 
-ชุดทดสอบนี้ตรวจขอบเขตการคงความหมาย โครงสร้างไฟล์ และการติดตั้งผ่าน `npx` ไม่ได้ใช้ตรวจว่าข้อความเขียนโดย AI หรือไม่
+ชุดทดสอบนี้ตรวจขอบเขตการคงความหมาย โครงสร้างไฟล์ การติดตั้งผ่าน `npx` และผลเทียบระหว่างสกิลสองเวอร์ชัน ไม่ได้ใช้ตรวจว่าข้อความเขียนโดย AI หรือไม่
 
 ## 1. การทดสอบอัตโนมัติ (Python stdlib + Node >= 18)
 
@@ -15,6 +15,7 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/install_smoke.py
 - `test_humanizer_th.py`: ทดสอบ `check_structure.py` (positive + negative controls ทุกส่วนที่คุ้มครอง รวม `--check-tokens`, `--strict-lines` และ `--mode script` ทั้งทศนิยมพูดและขอบเขตคำว่า `ลบ`), `scan_thai_slop.py` (ตรวจจับ `high_signal`, `context_clue` ศัพท์เทคและสำนวนแปลเอกสารอังกฤษ พร้อม negative controls 6 ทะเบียนภาษาไทยที่บังคับ `high_signal == 0`), `export_gemini_skill.py --check` และโครงสร้าง `cases.json`
 - `install_smoke.py`: รันใน `TemporaryDirectory` แยกจาก `HOME` จริง ทดสอบทั้ง `npx --yes skills@1.10.1 add` (global และ project สำหรับ `codex`, `claude-code`, `antigravity`) และ `npm pack` + `bin/humanizer-th.mjs` (`--project`, `--global`, `--copy`, `--dry-run`, `--list`, `--uninstall`)
 - `test_installer.py`: ทดสอบ `bin/humanizer-th.mjs` แบบออฟไลน์ด้วย `HOME` ชั่วคราว ไม่แตะ `HOME` จริงและไม่ต่อเครือข่าย
+- `test_eval_bench.py`: ทดสอบ `tests/eval/bench.py` และชุดข้อมูล `tests/eval/items.json` (regex ของเฉลยตรงกับ input ทุกข้อ, คำตอบ gold ไม่เหลือข้อบกพร่องและผ่านทุก guard, input ชุด `gate` ไม่ซ้ำกับตัวอย่างในไฟล์สกิลหรือ `cases.json` เกิน 24 ตัวอักษร, การตัดสินผ่านหรือไม่ผ่านของ `compare`)
 
 ### เมทริกซ์ CI
 
@@ -37,3 +38,16 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/install_smoke.py
 ```sh
 python3 skills/humanizer-th/scripts/check_structure.py --check-tokens tests/fixtures/structure.md /path/to/edited-copy.md
 ```
+
+## 4. ชุดวัดผลเทียบสองเวอร์ชัน (`tests/eval/`)
+
+`tests/eval/bench.py` เทียบสกิลสองเวอร์ชันบนข้อความชุดเดียวกัน โดยนับข้อบกพร่องที่ฝังไว้ซึ่งยังเหลือในผลลัพธ์ แล้วตรวจต่อว่าข้อเท็จจริงหายหรือข้อความที่ดีอยู่แล้วถูกแก้เกินจำเป็นหรือไม่ สคริปต์ใช้ Python stdlib เท่านั้น ไม่เรียกโมเดลและไม่ต่อเครือข่าย ผู้ทดสอบต้องส่ง `brief.md` ให้ Agent ใน session ใหม่เอง
+
+```sh
+python3 tests/eval/bench.py prepare --condition core --ref v1.2.0 --out /tmp/eval/base --split gate --seed 1
+python3 tests/eval/bench.py prepare --condition core --skill-dir skills/humanizer-th --out /tmp/eval/cand --split gate --seed 1
+# ให้ Agent ทำตาม part<k>/brief.md ของทั้งสองชุดจนได้ part<k>/out.md ครบ
+python3 tests/eval/bench.py compare --base /tmp/eval/base --cand /tmp/eval/cand --target 0.40
+```
+
+ขั้นตอนเต็ม เกณฑ์ผ่าน และวิธีเพิ่มข้อทดสอบอยู่ใน [eval/README.md](eval/README.md) โมเดลหรือ session ที่เคยอ่าน `tests/eval/items.json` ใช้เป็นผู้ถูกทดสอบไม่ได้
