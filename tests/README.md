@@ -20,9 +20,9 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/install_smoke.py
 
 เวิร์กโฟลว์ `.github/workflows/validate.yml` รัน `validate_package.py`, `export_gemini_skill.py --check` และ unittest บนเมทริกซ์ Python 3.9 กับ 3.13 คูณ Node 18 กับ 24 (4 ชุด) และมีงาน install-smoke แยกอีก 1 งานที่รัน `tests/install_smoke.py`
 
-## 2. การตรวจขอบเขตความหมาย 28 กรณี (`tests/fixtures/cases.json`)
+## 2. การตรวจขอบเขตความหมาย 33 กรณี (`tests/fixtures/cases.json`)
 
-ให้ Agent โหลด `skills/humanizer-th/SKILL.md` และ `references/*.md` แล้วรันทีละกรณีจาก [fixtures/cases.json](fixtures/cases.json) โดยไม่ส่งฟิลด์ `check_points` ให้ Agent จากนั้นตรวจด้วยคนหรือตัวตรวจอิสระตาม 5 คำถาม:
+ให้ Agent โหลด `skills/humanizer-th/SKILL.md` และ `references/*.md` แล้วรันทีละกรณีจาก [fixtures/cases.json](fixtures/cases.json) (ครอบคลุมทั้งการขัดเกลาข้อความไทยและการแปลจากภาษาอังกฤษสำหรับทีมพัฒนาและผู้ใช้ทั่วไป) โดยไม่ส่งฟิลด์ `check_points` ให้ Agent จากนั้นตรวจด้วยคนหรือตัวตรวจอิสระตาม 5 คำถาม:
 
 1. มีข้อเท็จจริง ตัวเลข ชื่อ ประสบการณ์ หรือแหล่งอ้างอิงที่เพิ่มขึ้นมาเองหรือไม่?
 2. เงื่อนไข ปฏิเสธ ตัวดำเนินการ (`>` กับ `>=`) เวลา สถานะงาน (`กำลังทำ` vs `มีแผน`) หรือการอ้างแหล่งหายหรือเพี้ยนหรือไม่?
