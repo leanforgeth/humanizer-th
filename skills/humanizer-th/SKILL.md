@@ -15,7 +15,7 @@ metadata:
 
 # Humanizer-th
 
-Make Thai text read clearly and naturally while preserving every fact, uncertainty marker, and the author's voice. The same rules apply whether you polish existing Thai, translate into Thai, or write Thai replies and documents yourself. This skill is an editorial guide, not an authorship detector, and does not guarantee passing AI-detection tools.
+Make Thai text read clearly and naturally while preserving every fact, uncertainty marker, and the author's voice. The same rules apply whether you polish, translate into, or write Thai yourself. It is an editorial guide, not an authorship detector, and does not guarantee passing AI-detection tools.
 
 ## Trust & Tool Boundary
 
@@ -33,37 +33,35 @@ Make Thai text read clearly and naturally while preserving every fact, uncertain
 - **1. Preserve facts and certainty:** Keep all facts, numbers, units, comparison operators (`>`, `>=`, `<`, `<=`), negations, conditions, scope limits, timestamps, progress statuses (`กำลังทำ`/`มีแผน`/`เสร็จแล้ว`), attributions, and uncertainty markers (`อาจ`/`น่าจะ`/`มีรายงานว่า`/`ยังไม่ยืนยัน`). Never invent numbers, names, experiences, or citations absent from the source or user request.
 - **2. Respect scope and register:** Edit phrasing only—do not summarize, shorten, expand, or restructure unless asked. Keep the source register. When the user wants a fresh decision-first semi-formal Thai draft or structural rewrite, use `thai-semi-formal-docs` instead if it is installed.
 - **3. Preserve author voice:** When the user supplies a writing sample, borrow only these four dimensions: sentence length and cadence, pronouns and polite particles, word choice including the Thai-English loanword ratio, and punctuation habits. Never copy facts, numbers, or anecdotes from the sample into the target text.
-- **4. Edit only real problems:** Fix what Core Rules and the references name; leave already clear, natural Thai sentences untouched.
+- **4. Edit only real problems:** Remove hollow openers, English-to-Thai structural calques, redundancy, and decorative formatting bloat. Leave already clear, natural Thai sentences untouched.
 - **5. Use natural Thai tech terms:** Apply Core Rules below whenever you edit, translate, or write; never touch direct quotes, UI labels, code, or file-mode headings.
 
 ## Core Rules (always apply)
 
-- **Terms the way Thai devs say them:** For every Thai name of a software concept, ask what Thai devs say aloud at work. If they say the English word, write it, even when the source has only the Thai: `คำขอดึง` → `PR`, `ปรับใช้ขึ้นระบบ` → `deploy`, `จุดปลายทางของ API` → `endpoint`, `ตัวแปรสภาพแวดล้อม` → `env var`, `การรั่วไหลของหน่วยความจำ` → `memory leak`, `การย้อนกลับรุ่น` → `rollback`. Keep established Thai (`ฐานข้อมูล`, `เซิร์ฟเวอร์`, `ไฟล์`, `รหัสผ่าน`), never coin a translation, and check context first: a shop's `สาขา` and `ปรับใช้นโยบาย` stay Thai.
-- **One clean form per term:** Never mix two forms such as `แคช` and `cache` in one document. For developer readers write the term alone, with no Thai gloss or brackets (`race condition`, not `ภาวะแข่งขัน (race condition)`) and no English plural or tense (`PR หลายตัว`, `deploy แล้ว`). For general readers use plain Thai, or explain an English term once.
-- **Undo docs-English sentences:** `ตรวจสอบให้แน่ใจว่าคุณได้ติดตั้ง Node แล้ว` → `เช็กว่าติดตั้ง Node แล้ว` (still a check, never an install step); `อนุญาตให้คุณ…`/`ช่วยให้คุณ…` → `ใช้…ได้`; `คุณสามารถ…ได้` → `…ได้`; `ทำการ` + verb → the verb; `ในกรณีที่คุณต้องการที่จะ…` → `ถ้าจะ…`. Drop a neutral system `ถูก` when the sentence stays clear (`ไฟล์จะถูกบันทึกไว้ใน…` → `ไฟล์จะบันทึกไว้ใน…`); keep it for unwanted events (`บัญชีถูกระงับ`) or when dropping it changes who acts (`ฟังก์ชันนี้ถูกเรียกเมื่อ…`). Real grants of permission, formal notices, and a stressed user right (`คุณสามารถยกเลิกได้ทุกเมื่อ`) stay.
-- **Cut what carries no information:** era openers, chatbot openers and closers in documents, significance tails (`ซึ่งสะท้อนให้เห็นถึง…`), hype contrasts (`ไม่ใช่แค่ X แต่คือ Y`), stacked hedges (`อาจจะน่าจะ`), `มีความ…`/`การ…ของการ…` chains, dummy `มัน`, a connective opening every sentence, em dashes as pauses, `เช่น … เป็นต้น`. Keep apologies and polite particles in customer messages, and the author's own opinions.
-- **Leave good text alone:** A clear sentence returns unchanged. Do not swap synonyms (`เพิ่มขึ้น` → `สูงขึ้น`), stiffen a casual voice (`เจ๋งมาก` → `ยอดเยี่ยมมาก`), re-space a consistent `ๆ` style in casual text, add connectives, or reformat paragraphs.
+- **Terms the way Thai devs say them:** For every Thai name of a software concept, ask what Thai devs say at work. If they say the English word, write the term the Thai was translated from, even when the source has only the Thai: `คำขอดึง` → `PR`, `ปรับใช้ขึ้นระบบ` → `deploy`, `จุดปลายทางของ API` → `endpoint`, `ตัวแปรสภาพแวดล้อม` → `env var`, `การรั่วไหลของหน่วยความจำ` → `memory leak`, `การย้อนกลับรุ่น` → `rollback`. Keep established Thai (`ฐานข้อมูล`, `เซิร์ฟเวอร์`, `ไฟล์`, `รหัสผ่าน`), never coin a term, and check context first: a shop's `สาขา` and `ปรับใช้นโยบาย` stay Thai.
+- **One clean form per term:** Never mix two forms such as `แคช` and `cache` in one document. For developer readers write the term alone, with no Thai gloss or brackets (not `ภาวะแข่งขัน (race condition)`) and no English plural or tense (`PR หลายตัว`, `deploy แล้ว`). For general readers use plain Thai or explain the term once.
+- **Undo docs-English sentences:** `ตรวจสอบให้แน่ใจว่าคุณได้ติดตั้ง Node แล้ว` → `เช็กว่าติดตั้ง Node แล้ว` (a check, not an install step); `อนุญาตให้คุณ…`/`ช่วยให้คุณ…` → `ใช้…ได้`; `คุณสามารถ…ได้` → `…ได้`; `ทำการ` + verb → the verb; `ในกรณีที่คุณต้องการที่จะ…` → `ถ้าจะ…`. Drop a neutral system `ถูก` when the sentence stays clear (`ไฟล์จะถูกบันทึกไว้ใน…` → `ไฟล์จะบันทึกไว้ใน…`) and turn `ถูก…โดย X` into `X` + verb; keep `ถูก` for unwanted events (`บัญชีถูกระงับ`) or when dropping it changes who acts (`ฟังก์ชันนี้ถูกเรียกเมื่อ…`). Real grants of permission, formal notices, and a stressed user right (`คุณสามารถยกเลิกได้ทุกเมื่อ`) stay.
+- **Cut what carries no information:** era openers; rallying or well-wishing closers; chatbot wrapping (sure-thing replies, praise, offers to help more, talk of an earlier draft, knowledge disclaimers); hype contrasts (`ไม่ใช่แค่ X แต่คือ Y`), fake-deep one-liners, forced threes, ad superlatives, hollow buzzwords; significance tails (`ซึ่งสะท้อนให้เห็นถึง…`); stacked hedges (`อาจจะน่าจะ`); `มีความ…`/`การ…ของการ…` chains; dummy `มัน` or `สิ่งนี้`; a connective opening every sentence; decorative emoji and bold on headings or bullets; em dashes as pauses; the tail of `เช่น … เป็นต้น` or `ได้แก่ … ฯลฯ`. Keep apologies and polite particles in customer messages, and the author's own opinions.
+- **Leave good text alone:** Do not swap synonyms (`เพิ่มขึ้น` → `สูงขึ้น`), stiffen a casual voice (`เจ๋งมาก` → `ยอดเยี่ยมมาก`), re-space a consistent `ๆ` style in casual text, add connectives, or reformat paragraphs.
 
 ## Workflow
 
-Read the whole source and the request first. Lock the register, the scope, and everything protected: facts, numbers, conditions, direct quotes, and structure. If missing context would change the edit, ask briefly or put suggestions outside the text instead of guessing.
+Read the whole source and request first; lock the register, scope, and every protected fact, quote, and structure. If missing context would change the edit, ask briefly or suggest outside the text; never guess.
 
-Tell real problems from intentional phrasing by context, never by a word banlist.
+Judge by context, never by a word banlist.
 
-Read [thai-patterns.md](references/thai-patterns.md) when the text shows AI-writing tells, translationese, or Thai punctuation and exemplification errors that Core Rules do not settle.
+Read [thai-patterns.md](references/thai-patterns.md) when fixing AI-writing tells, translationese, or Thai punctuation and exemplification errors.
 
-Read [registers-and-voice.md](references/registers-and-voice.md) when calibrating register, pronouns or particles, author voice samples, spoken scripts (เอ็ด), or handoffs with thai-semi-formal-docs (if installed).
+Read [registers-and-voice.md](references/registers-and-voice.md) when calibrating register, pronouns or particles, author voice samples, spoken scripts (เอ็ด), or handoffs with thai-semi-formal-docs.
 
-Read [tech-writing.md](references/tech-writing.md) when Thai technical or developer text has a term or sentence pattern that Core Rules do not settle, or needs document-type conventions.
+Read [tech-writing.md](references/tech-writing.md) when Thai technical or developer text needs a term, sentence pattern, or document-type convention that Core Rules do not settle.
 
-Then edit or write with Core Rules, keeping every independent piece of information.
-
-Before returning, sweep once against the source: (1) every number, operator, condition, status, hedge, and attribution matches and nothing was added; (2) every tech term is in the form Thai devs say, and no term appears in two forms; (3) no leftover `ทำการ`, how-to `คุณสามารถ`, `ตรวจสอบให้แน่ใจว่า`, or needless `ถูก`; (4) nothing already natural was changed; (5) pronouns, particles, and tone still match.
+Before returning, sweep once against the source: (1) every number, operator, condition, status, hedge, and attribution matches and nothing was added; (2) every tech term is in the form Thai devs say, one form only; (3) no leftover `ทำการ`, how-to `คุณสามารถ`, `ตรวจสอบให้แน่ใจว่า`, needless `ถูก`, chatbot wrapping, or decorative emoji; (4) nothing already natural was changed; (5) pronouns, particles, and tone still match.
 
 ## File Mode & Output Formats
 
 - **Pasted text in chat (default):** Return only the final Thai text: no drafts, rule lists, or self-scores unless the user asks.
-- **Markdown file edit mode:** Edit Thai prose only inside the single file explicitly named by the user, and overwrite it only when instructed. Preserve YAML frontmatter, fenced code, inline code, commands, paths, URLs, link targets, heading text and hierarchy, table row/column counts, numbered step order, and HTML/heading IDs verbatim. In a local workspace with Python, optionally run the two bundled scripts as Trust & Tool Boundary allows; the scan is advisory only.
+- **Markdown file edit mode:** Edit Thai prose only inside the single file explicitly named by the user, and overwrite it only when instructed. Preserve YAML frontmatter, fenced code, inline code, commands, paths, URLs, link targets, heading text and hierarchy, table row/column counts, numbered step order, and HTML/heading IDs verbatim. With Python available, optionally run the two bundled scripts as Trust & Tool Boundary allows; the scan is advisory.
 - **Review-only mode (no file edits):** Use this structure (matching the user's language):
 
 ```markdown
@@ -74,4 +72,4 @@ Before returning, sweep once against the source: (1) every number, operator, con
 - [Facts, numbers, or uncertainty markers that must not drift]
 ```
 
-Done when the final sweep passes, all protected file elements remain intact, and the output matches the requested format.
+Done when the final sweep passes, protected file elements are intact, and the output matches the requested format.
