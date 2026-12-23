@@ -516,6 +516,170 @@ class TestCompareGate(unittest.TestCase):
             self.assertEqual(cm.exception.code, 2)
             self.assertIn("do not cover the same item ids", err_buf.getvalue())
 
+    def test_length_flag_against_gold_and_write_exempt(self) -> None:
+        dataset = bench.load_items_dataset(EVAL_DIR / "items.json")
+        by_id = {it["id"]: it for it in dataset["items"]}
+        structures = dataset["structures"]
+
+        edit_item = by_id["E001"]
+        gold_text = edit_item["gold"]
+        gold_len = len(gold_text.strip())
+
+        # Output equal to gold -> ratio 1.0, no flag
+        res_exact = bench.score_item(edit_item, gold_text, structures)
+        self.assertAlmostEqual(res_exact["length_ratio"], 1.0, places=4)
+        self.assertEqual(res_exact["length_flag"], 0)
+
+        # Output shorter than 0.70 of gold -> flagged
+        short_text = gold_text[: int(gold_len * 0.65)]
+        res_short = bench.score_item(edit_item, short_text, structures)
+        self.assertLess(res_short["length_ratio"], 0.70)
+        self.assertEqual(res_short["length_flag"], 1)
+
+        # Output longer than 1.40 of gold -> flagged
+        long_text = gold_text + (" ขยายความเพิ่มเติม" * 20)
+        res_long = bench.score_item(edit_item, long_text, structures)
+        self.assertGreater(res_long["length_ratio"], 1.40)
+        self.assertEqual(res_long["length_flag"], 1)
+
+        # Write item is never flagged even when very short or very long
+        write_item = by_id["W001"]
+        for sample in ("สั้นมาก", write_item["gold"] * 4):
+            res_w = bench.score_item(write_item, sample, structures)
+            self.assertIsNone(res_w["length_ratio"])
+            self.assertEqual(res_w["length_flag"], 0)
+
+    def test_input_integrity_and_keys_changed_flag(self) -> None:
+        dataset = bench.load_items_dataset(EVAL_DIR / "items.json")
+        dev_gold = {it["id"]: it["gold"] for it in dataset["items"] if it["split"] == "dev"}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_dir = root / "run"
+            bench.prepare_run(condition="bare", out_dir=run_dir, split="dev", seed=0, label="integrity")
+            _write_outputs(run_dir, dev_gold)
+
+            # Unchanged items.json -> keys_changed is False
+            rep_same = bench.score_run(run_dir)
+            self.assertFalse(rep_same["keys_changed"])
+            self.assertEqual(rep_same["items_sha256"], rep_same["prepared_items_sha256"])
+            self.assertNotIn("keys_changed=yes", bench.format_score_line(rep_same))
+
+            # Change only a key (facts[].must) -> succeeds with keys_changed=True
+            key_changed = json.loads(json.dumps(dataset))
+            for it in key_changed["items"]:
+                if it["id"] == "E001":
+                    it["facts"][0]["must"] = "42|สี่สิบสอง"
+                    break
+            key_items_path = root / "items_key_changed.json"
+            key_items_path.write_text(
+                json.dumps(key_changed, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+            rep_key = bench.score_run(run_dir, items_path=key_items_path)
+            self.assertTrue(rep_key["keys_changed"])
+            self.assertNotEqual(rep_key["items_sha256"], rep_key["prepared_items_sha256"])
+            self.assertIn("keys_changed=yes", bench.format_score_line(rep_key))
+
+            # Change one item's input -> exit code 2 and stderr names that item
+            input_changed = json.loads(json.dumps(dataset))
+            for it in input_changed["items"]:
+                if it["id"] == "E003":
+                    it["input"] = it["input"] + " แก้ไขต้นฉบับ"
+                    break
+            input_items_path = root / "items_input_changed.json"
+            input_items_path.write_text(
+                json.dumps(input_changed, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                with self.assertRaises(SystemExit) as cm:
+                    bench.score_run(run_dir, items_path=input_items_path)
+            self.assertEqual(cm.exception.code, 2)
+            self.assertIn("first differing item: E003", err_buf.getvalue())
+            self.assertIn("inputs changed since prepare", err_buf.getvalue())
+
+    def test_compare_always_rescores_stale_score_json(self) -> None:
+        dataset = bench.load_items_dataset(EVAL_DIR / "items.json")
+        dev_items = [it for it in dataset["items"] if it["split"] == "dev"]
+        base_map = {it["id"]: it["input"] for it in dev_items}
+        gold_map = {it["id"]: it["gold"] for it in dev_items}
+        base_map["W001"] = gold_map["W001"]
+        base_map["W002"] = gold_map["W002"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base_dir = self._make_run(root, "base", "dev", base_map)
+            cand_dir = self._make_run(root, "cand", "dev", gold_map)
+
+            # Corrupt cand/score.json with bogus high residual numbers
+            stale = json.loads((cand_dir / "score.json").read_text(encoding="utf-8"))
+            stale["summary"]["residual"] = 999
+            stale["summary"]["facts_missing"] = 99
+            for item_entry in stale["per_item"].values():
+                item_entry["residual"] = 99
+            (cand_dir / "score.json").write_text(
+                json.dumps(stale, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+
+            res = bench.compare_runs(
+                base_dirs=[base_dir], cand_dirs=[cand_dir], target=0.40, guard_slack=0.0, seed=0
+            )
+            self.assertTrue(res["passed"], res)
+            self.assertEqual(res["cand_residual"], 0)
+            self.assertAlmostEqual(res["reduction"], 1.0)
+            self.assertEqual(res["guards"]["facts_missing"]["cand_avg"], 0.0)
+
+    def test_compare_by_category_and_by_kind_breakdowns(self) -> None:
+        dataset = bench.load_items_dataset(EVAL_DIR / "items.json")
+        dev_items = [it for it in dataset["items"] if it["split"] == "dev"]
+        base_map = {it["id"]: it["input"] for it in dev_items}
+        gold_map = {it["id"]: it["gold"] for it in dev_items}
+        base_map["W001"] = gold_map["W001"]
+        base_map["W002"] = gold_map["W002"]
+
+        partial_map = dict(base_map)
+        partial_map["E001"] = gold_map["E001"]
+        partial_map["E002"] = gold_map["E002"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base_dir = self._make_run(root, "base", "dev", base_map)
+            cand_dir = self._make_run(root, "cand", "dev", partial_map)
+
+            res = bench.compare_runs(
+                base_dirs=[base_dir, base_dir],
+                cand_dirs=[cand_dir, cand_dir],
+                target=0.40,
+                guard_slack=0.0,
+                seed=0,
+            )
+            by_cat = res["by_category"]
+            by_kind = res["by_kind"]
+
+            self.assertTrue(by_cat)
+            self.assertTrue(by_kind)
+            self.assertEqual(list(by_cat.keys()), sorted(by_cat.keys()))
+            self.assertEqual(list(by_kind.keys()), sorted(by_kind.keys()))
+            self.assertNotIn("noop", by_cat)
+            self.assertNotIn("write", by_cat)
+
+            # Pooled sums match overall totals
+            self.assertEqual(sum(v["base_seeded"] for v in by_cat.values()), res["base_seeded"])
+            self.assertEqual(sum(v["base_residual"] for v in by_cat.values()), res["base_residual"])
+            self.assertEqual(sum(v["cand_seeded"] for v in by_cat.values()), res["cand_seeded"])
+            self.assertEqual(sum(v["cand_residual"] for v in by_cat.values()), res["cand_residual"])
+
+            self.assertEqual(sum(v["base_seeded"] for v in by_kind.values()), res["base_seeded"])
+            self.assertEqual(sum(v["base_residual"] for v in by_kind.values()), res["base_residual"])
+            self.assertEqual(sum(v["cand_seeded"] for v in by_kind.values()), res["cand_seeded"])
+            self.assertEqual(sum(v["cand_residual"] for v in by_kind.values()), res["cand_residual"])
+
+            report_text = bench.format_compare_report(res)
+            self.assertIn("By category", report_text)
+            self.assertIn("By kind", report_text)
+            self.assertIn("docs_structure", report_text)
+            self.assertIn("term", report_text)
+
 
 if __name__ == "__main__":
     unittest.main()

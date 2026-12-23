@@ -56,7 +56,14 @@ python3 tests/eval/bench.py compare \
   --seed 0
 ```
 
-Pass multiple run directories after `--base` and `--cand` to pool repeated runs. Exit codes: `0` on `GATE: PASS`, `1` on `GATE: FAIL`, `2` on input errors (such as mismatched item sets).
+Pass multiple run directories after `--base` and `--cand` to pool repeated runs. `compare` always re-scores each run directory and prints pooled `By category` and `By kind` reduction tables alongside the headline gate and guards. Exit codes: `0` on `GATE: PASS`, `1` on `GATE: FAIL`, `2` on input errors (such as mismatched item sets or changed inputs).
+
+## Run Integrity
+
+- Inputs are locked when `prepare` writes `<part>/input.md` and records `items_sha256` in `manifest.json`.
+- Before scoring, `score` rebuilds each chunk's expected `input.md` from `items.json` and compares it with the stored copy. If any input or label changed since `prepare`, `score` exits with code `2` and names the first differing item.
+- Answer keys (`defects`, `facts`, `keep`, `forbid`, `expect_terms`, `structures`) may be corrected after a run without re-running the agent. When `items.json` has a different sha256 than recorded at prepare time while all inputs still match, scoring succeeds with `keys_changed: true` in `score.json` and `keys_changed=yes` on the summary line.
+- `compare` always re-scores every run directory rather than trusting an older `score.json`.
 
 ## Gate Definition
 
@@ -79,7 +86,7 @@ Pass multiple run directories after `--base` and `--cand` to pool repeated runs.
 - `keep_missing`: dropped protected Thai terms, quotes, polite particles, or author-voice markers.
 - `forbid_hits`: unwanted English overshoot or forbidden context swaps.
 - `overedit`: `noop` items with whitespace-normalized `SequenceMatcher` similarity below `0.93`.
-- `length_flags`: edit items whose output length falls outside `0.55x–1.30x` of the input length.
+- `length_flags`: edit items whose output length falls outside `0.70x–1.40x` of the gold length.
 - `write_terms_missing`: expected dev English terms missing from write-mode outputs.
 - `write_structures`: translationese structures (from `items.json["structures"]`) appearing in write-mode outputs.
 
@@ -89,10 +96,12 @@ A guard fails when `cand_avg - base_avg > --guard-slack`. Whenever any guard get
 
 1. Add the entry to `tests/eval/items.json` with a unique ID (`E###` for edit, `W###` for write) and `split` set to `"dev"` or `"gate"`.
 2. Write natural Thai in `gold` and seed only unambiguous defects that a careful Thai editor would fix in that register.
-3. For every `term` defect, include an `accept` regex covering the English term, common short forms, and valid Thai-dev equivalents; wrap short Latin words with `(?<![A-Za-z])...(?![A-Za-z])` instead of `\b`.
-4. Add at least two `facts` to every item with defects, plus `keep`/`forbid` traps where natural.
-5. Keep gate inputs free of 25-character overlaps with `skills/humanizer-th/` and `tests/fixtures/cases.json`, and keep `tech_unlisted` term regexes from matching anywhere under `skills/humanizer-th/`.
-6. Run the offline test suite to verify every schema, regex, `gold`, slop-scanner, and leak-guard check:
+3. Make sure every defect `find` matches its input exactly `count` times and uses a short core pattern that still matches when a defect is only reworded.
+4. Change only what a defect key covers in `gold` (no extra synonym swaps), and keep `noop` items fully clean Thai with `gold == input`.
+5. For every `term` defect, include an `accept` regex covering the English term, common short forms, and valid Thai-dev equivalents; wrap short Latin words with `(?<![A-Za-z])...(?![A-Za-z])` instead of `\b`.
+6. Add at least two `facts` to every item with defects, plus `keep`/`forbid` traps where natural.
+7. Keep gate inputs free of 25-character overlaps with `skills/humanizer-th/` and `tests/fixtures/cases.json`, and keep `tech_unlisted` term regexes from matching anywhere under `skills/humanizer-th/`.
+8. Run the offline test suite to verify every schema, regex, `gold`, slop-scanner, and leak-guard check:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
