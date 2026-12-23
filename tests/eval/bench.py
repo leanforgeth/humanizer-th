@@ -46,8 +46,8 @@ GUARD_KEYS = (
     "write_structures",
 )
 NOOP_SIMILARITY_THRESHOLD = 0.93
-LENGTH_RATIO_MIN = 0.55
-LENGTH_RATIO_MAX = 1.30
+LENGTH_RATIO_MIN = 0.70
+LENGTH_RATIO_MAX = 1.40
 BOOTSTRAP_RESAMPLES = 2000
 LOW_HEADROOM_THRESHOLD = 40
 
@@ -453,9 +453,9 @@ def score_item(
     length_ratio: float | None = None
     length_flag = 0
     if mode == "edit":
-        in_len = len(item["input"].strip())
+        gold_len = len(item["gold"].strip())
         out_len = len(output_text.strip())
-        length_ratio = (out_len / in_len) if in_len > 0 else 1.0
+        length_ratio = (out_len / gold_len) if gold_len > 0 else 1.0
         if length_ratio < LENGTH_RATIO_MIN or length_ratio > LENGTH_RATIO_MAX:
             length_flag = 1
 
@@ -506,6 +506,44 @@ def score_item(
     }
 
 
+def _verify_chunk_inputs(
+    run_dir: Path,
+    chunk: dict[str, Any],
+    items_by_id: dict[str, dict[str, Any]],
+) -> None:
+    chunk_items = [items_by_id[i] for i in chunk["item_ids"]]
+    expected_text = format_input_md(chunk_items)
+    input_rel = chunk["input"]
+    input_path = run_dir / input_rel
+    first_fallback = chunk["item_ids"][0] if chunk["item_ids"] else "unknown"
+    if not input_path.is_file():
+        _die(
+            f"Error: inputs changed since prepare in {input_rel} "
+            f"(first differing item: {first_fallback}); prepare the run again"
+        )
+    stored_text = (
+        input_path.read_text(encoding="utf-8-sig")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+    )
+    if stored_text == expected_text:
+        return
+    pos = 0
+    first_diff = chunk["item_ids"][-1] if chunk["item_ids"] else "unknown"
+    for idx, item in enumerate(chunk_items):
+        block = f"[{item['id']}] {item['label']}\n{item['input']}"
+        suffix = "\n\n" if idx < len(chunk_items) - 1 else "\n"
+        piece = block + suffix
+        if not stored_text.startswith(piece, pos):
+            first_diff = item["id"]
+            break
+        pos += len(piece)
+    _die(
+        f"Error: inputs changed since prepare in {input_rel} "
+        f"(first differing item: {first_diff}); prepare the run again"
+    )
+
+
 def score_run(run_dir: Path, items_path: Path | None = None) -> dict[str, Any]:
     run_dir = run_dir.resolve()
     manifest_path = run_dir / "manifest.json"
@@ -521,6 +559,10 @@ def score_run(run_dir: Path, items_path: Path | None = None) -> dict[str, Any]:
         else:
             resolved_items_path = DEFAULT_ITEMS_PATH
     dataset = load_items_dataset(resolved_items_path)
+    items_sha256 = _sha256_bytes(resolved_items_path.read_bytes())
+    prepared_items_sha256 = str(manifest.get("items_sha256", ""))
+    keys_changed = bool(prepared_items_sha256 and items_sha256 != prepared_items_sha256)
+
     items_by_id = {item["id"]: item for item in dataset["items"]}
     structures = dataset.get("structures", [])
 
@@ -531,6 +573,7 @@ def score_run(run_dir: Path, items_path: Path | None = None) -> dict[str, Any]:
 
     parsed_all: dict[str, str] = {}
     for chunk in manifest["chunks"]:
+        _verify_chunk_inputs(run_dir, chunk, items_by_id)
         out_path = run_dir / chunk["out"]
         if not out_path.is_file():
             continue
@@ -696,6 +739,9 @@ def score_run(run_dir: Path, items_path: Path | None = None) -> dict[str, Any]:
         "split": manifest["split"],
         "seed": manifest["seed"],
         "label": manifest.get("label", ""),
+        "items_sha256": items_sha256,
+        "prepared_items_sha256": prepared_items_sha256,
+        "keys_changed": keys_changed,
         "item_ids": expected_ids,
         "summary": summary,
         "missing_items": missing_items,
@@ -715,7 +761,7 @@ def format_score_line(report: dict[str, Any]) -> str:
     s = report["summary"]
     tag = report.get("label") or Path(report["run_dir"]).name
     noop_sim = f"{s['noop_similarity']:.3f}" if s["noop_similarity"] is not None else "n/a"
-    return (
+    line = (
         f"{tag} [{report['condition']}/{report['split']}]: "
         f"items={s['items']} seeded={s['seeded']} residual={s['residual']} "
         f"rate={s['residual_rate']:.1%} unresolved={s['unresolved']} "
@@ -725,13 +771,9 @@ def format_score_line(report: dict[str, Any]) -> str:
         f"write_terms_miss={s['write_terms_missing']}/{s['write_terms_expected']} "
         f"write_struct={s['write_structures']}"
     )
-
-
-def _load_or_score(run_dir: Path, items_path: Path | None = None) -> dict[str, Any]:
-    score_path = run_dir / "score.json"
-    if score_path.is_file():
-        return json.loads(score_path.read_text(encoding="utf-8-sig"))
-    return score_run(run_dir, items_path=items_path)
+    if report.get("keys_changed"):
+        line += " keys_changed=yes"
+    return line
 
 
 def _percentile(sorted_vals: list[float], p: float) -> float:
@@ -787,6 +829,39 @@ def _bootstrap_reduction_ci(
     return (_percentile(samples, 0.05), _percentile(samples, 0.95))
 
 
+def _pool_breakdown(
+    base_runs: list[dict[str, Any]],
+    cand_runs: list[dict[str, Any]],
+    section_key: str,
+) -> dict[str, dict[str, Any]]:
+    keys = sorted(
+        {k for r in base_runs for k in r.get(section_key, {})}
+        | {k for r in cand_runs for k in r.get(section_key, {})}
+    )
+    out: dict[str, dict[str, Any]] = {}
+    for k in keys:
+        b_seed = sum(r.get(section_key, {}).get(k, {}).get("seeded", 0) for r in base_runs)
+        if b_seed <= 0:
+            continue
+        b_res = sum(r.get(section_key, {}).get(k, {}).get("residual", 0) for r in base_runs)
+        c_seed = sum(r.get(section_key, {}).get(k, {}).get("seeded", 0) for r in cand_runs)
+        c_res = sum(r.get(section_key, {}).get(k, {}).get("residual", 0) for r in cand_runs)
+        if b_res == 0:
+            red: float | None = None
+        else:
+            b_rate = b_res / b_seed
+            c_rate = (c_res / c_seed) if c_seed > 0 else 0.0
+            red = round(1.0 - (c_rate / b_rate), 6)
+        out[k] = {
+            "base_seeded": b_seed,
+            "base_residual": b_res,
+            "cand_seeded": c_seed,
+            "cand_residual": c_res,
+            "reduction": red,
+        }
+    return out
+
+
 def compare_runs(
     *,
     base_dirs: list[Path],
@@ -796,8 +871,8 @@ def compare_runs(
     seed: int = 0,
     items_path: Path | None = None,
 ) -> dict[str, Any]:
-    base_runs = [_load_or_score(d, items_path=items_path) for d in base_dirs]
-    cand_runs = [_load_or_score(d, items_path=items_path) for d in cand_dirs]
+    base_runs = [score_run(d, items_path=items_path) for d in base_dirs]
+    cand_runs = [score_run(d, items_path=items_path) for d in cand_dirs]
 
     base_sets = [set(r["item_ids"]) for r in base_runs]
     cand_sets = [set(r["item_ids"]) for r in cand_runs]
@@ -885,6 +960,9 @@ def compare_runs(
                 f"vs base={info['base_avg']:.2f} (delta=+{info['delta']:.2f} > {guard_slack:.2f})"
             )
 
+    by_category = _pool_breakdown(base_runs, cand_runs, "by_category")
+    by_kind = _pool_breakdown(base_runs, cand_runs, "by_kind")
+
     passed = len(reasons) == 0
     return {
         "passed": passed,
@@ -906,6 +984,8 @@ def compare_runs(
         "reduction": round(reduction, 6) if reduction is not None else None,
         "ci_90": [round(ci_low, 6), round(ci_high, 6)] if ci_low is not None and ci_high is not None else None,
         "guards": guards,
+        "by_category": by_category,
+        "by_kind": by_kind,
     }
 
 
@@ -946,6 +1026,20 @@ def format_compare_report(result: dict[str, Any]) -> str:
             f"{g:<22} {info['base_avg']:>10.2f} {info['cand_avg']:>10.2f} "
             f"{info['delta']:>+10.2f}  {status}"
         )
+
+    for title, section in (
+        ("By category", result.get("by_category", {})),
+        ("By kind", result.get("by_kind", {})),
+    ):
+        if not section:
+            continue
+        lines.append("")
+        lines.append(f"{title:<16} {'Base':>10} {'Cand':>11} {'Reduction':>11}")
+        for key, stats in section.items():
+            base_frac = f"{stats['base_residual']}/{stats['base_seeded']}"
+            cand_frac = f"{stats['cand_residual']}/{stats['cand_seeded']}"
+            red_str = "n/a" if stats["reduction"] is None else f"{stats['reduction']:+.1%}"
+            lines.append(f"{key:<16} {base_frac:>10} {cand_frac:>11} {red_str:>11}")
 
     worse_lines: list[str] = []
     for g in GUARD_KEYS:
