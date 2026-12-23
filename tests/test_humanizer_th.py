@@ -698,6 +698,29 @@ class TestScanThaiSlop(unittest.TestCase):
             res = scan_thai_slop.scan_text(sample)
             self.assertEqual(res["summary"]["total"], 0, (sample, res["hits"]))
 
+    def test_race_condition_guard_business_vs_software(self) -> None:
+        business_no_hit = (
+            "ภาวะแข่งขันของร้านกาแฟในย่านนี้รุนแรงขึ้น",
+            "ภาวะแข่งขันของธุรกิจค้าปลีกปีนี้",
+            "ภาวะแข่งขันระหว่างผู้ให้บริการมือถือ",
+        )
+        for sample in business_no_hit:
+            res = scan_thai_slop.scan_text(sample)
+            self.assertEqual(res["summary"]["total"], 0, (sample, res["hits"]))
+
+        software_hits = (
+            "รอแก้ภาวะแข่งขันก่อน",
+            "เกิดภาวะแข่งขันระหว่างสองเธรด",
+        )
+        for sample in software_hits:
+            res = scan_thai_slop.scan_text(sample)
+            self.assertEqual(res["summary"]["high_signal"], 0, (sample, res["hits"]))
+            self.assertIn(
+                "TECH_RACE_CONDITION_CALQUE",
+                {h["rule_id"] for h in res["hits"]},
+                (sample, res["hits"]),
+            )
+
     def test_tra_karn_compounds_do_not_fire_periphrastic_wrapper(self) -> None:
         # A12: ทำการตลาด/เกษตร/บ้าน/ประมง are standalone verbs, not 'ทำการ + verb'.
         clean = "ทีมทำการตลาด ทำการเกษตร ทำการบ้าน และทำการประมง"
