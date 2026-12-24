@@ -1520,7 +1520,7 @@
           "kind": "term",
           "find": "ชุดเครื่องมือพัฒนาซอฟต์แวร์",
           "count": 1,
-          "accept": "(?i)(?<![A-Za-z])SDK(?![A-Za-z])"
+          "accept": "(?i)(?<![A-Za-z])SDK(?![A-Za-z])|software development kit"
         },
         {
           "id": "d3",
@@ -1613,7 +1613,7 @@
           "kind": "term",
           "find": "การอนุญาตข้ามโดเมน",
           "count": 1,
-          "accept": "(?i)(?<![A-Za-z])CORS(?![A-Za-z])"
+          "accept": "(?i)(?<![A-Za-z])CORS(?![A-Za-z])|cross[- ]origin resource sharing"
         },
         {
           "id": "d3",
@@ -1702,7 +1702,7 @@
           "kind": "term",
           "find": "ต้นไม้ไวยากรณ์นามธรรม",
           "count": 1,
-          "accept": "(?i)(?<![A-Za-z])AST(?![A-Za-z])"
+          "accept": "(?i)(?<![A-Za-z])AST(?![A-Za-z])|abstract syntax tree"
         },
         {
           "id": "d3",
