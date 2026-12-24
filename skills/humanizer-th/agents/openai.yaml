@@ -1,4 +1,4 @@
 interface:
   display_name: "Humanizer-th"
-  short_description: "Polish Thai text to remove AI tells and translationese while keeping facts and voice"
-  default_prompt: "Use $humanizer-th to polish the following Thai text so it reads naturally while preserving all facts, numbers, conditions, uncertainty markers, and the author's original tone."
+  short_description: "Edit, translate, or draft natural Thai while keeping facts, uncertainty, and voice"
+  default_prompt: "Use $humanizer-th to polish, translate, or draft the following Thai text so it reads naturally while preserving all facts, numbers, conditions, uncertainty markers, and the author's original tone."

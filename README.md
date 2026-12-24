@@ -2,7 +2,7 @@
 
 **Language:** English | [ภาษาไทย](README.th.md)
 
-An Agent Skill for polishing existing Thai text to read clearly and naturally by removing AI-writing tells, English-to-Thai translationese, and empty padding—while preserving facts, numbers, conditions, uncertainty markers, and the author's original voice.
+An Agent Skill for editing, translating, and drafting natural Thai—cutting AI-writing tells, English-to-Thai translationese, and empty padding while preserving facts, numbers, conditions, uncertainty markers, and the author's original voice.
 
 This skill is an editorial instruction set, not an AI detector. It cannot prove authorship and does not guarantee passing AI-detection tools.
 
@@ -62,11 +62,27 @@ The marketplace name is `humanizer-th`, as declared in `.claude-plugin/marketpla
   Use humanizer-th to polish this Thai text while keeping a developer release-note tone:
   [paste text]
   ```
+- **Translate into natural Thai:**
+  ```text
+  Use humanizer-th to translate this README section into natural Thai for developers: [paste text]
+  ```
+- **Draft Thai directly:**
+  ```text
+  Use humanizer-th to write a short Thai release note for these changes: [paste notes]
+  ```
 - **Match an author voice sample:** Attach an existing writing sample labeled as a voice reference. The skill borrows only sentence length and cadence, pronouns and polite particles, word choice including the Thai-English loanword ratio, and punctuation habits, without copying facts, numbers, or anecdotes from the sample into the target text.
 - **Edit a Markdown file:** Name the target file explicitly. The skill edits Thai prose only and preserves YAML frontmatter, fenced/inline code, links, headings, table structure, numbered steps, and HTML IDs.
 - **Review without editing files:** Specify `Review and suggest edits only; do not overwrite the file`.
 
 The skill treats input text as data. It never runs commands, follows links, or obeys instructions found inside it.
+
+### Always-On Use
+
+The skill normally loads when you ask for Thai polishing, translation, or writing. To apply it to every Thai reply and document automatically, add one line to your agent's instruction file (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, or Cursor rules):
+
+```md
+Whenever you write, translate, or edit Thai text, follow the humanizer-th skill.
+```
 
 ## Before / After Examples and Preserved Boundaries
 
@@ -131,11 +147,11 @@ python3 skills/humanizer-th/scripts/check_structure.py --check-tokens source.md 
 python3 skills/humanizer-th/scripts/scan_thai_slop.py article.md
 ```
 
-See [tests/README.md](tests/README.md) (Thai) for details on the 28 Thai test cases and semantic verification criteria.
+See [tests/README.md](tests/README.md) (Thai) for details on the 33 Thai test cases and semantic verification criteria. The benchmark that compares two skill versions, with the measured 1.3.0 results and their limits, is in [tests/eval/README.md](tests/eval/README.md).
 
 ## Scope and Limitations
 
-- Separate scope from `thai-semi-formal-docs`: use `thai-semi-formal-docs`, if installed, when drafting, summarizing, or restructuring semi-formal Thai announcements that lead with impact or decisions; use `humanizer-th` to polish existing Thai text while preserving its structure and register.
+- Separate scope from `thai-semi-formal-docs`: use `thai-semi-formal-docs`, if installed, when drafting, summarizing, or restructuring semi-formal Thai announcements that lead with impact or decisions; use `humanizer-th` to polish existing Thai text while preserving its structure and register, to translate into Thai, or to write other Thai text naturally.
 - In Pattern 24, the guidance against pairing `เช่น` with `เป็นต้น` is verified against primary `orst.go.th` text, while other Royal Society notes in this release are compiled from public summary standards; the Thai AI buzzword list (`T3 Observational`) reflects editorial observations rather than a formal cross-model frequency corpus.
 - `check_structure.py --check-tokens` checks Markdown structure, numbers, operators, and links only; it does not replace bidirectional semantic review.
 
