@@ -147,7 +147,7 @@ python3 skills/humanizer-th/scripts/check_structure.py --check-tokens source.md 
 python3 skills/humanizer-th/scripts/scan_thai_slop.py article.md
 ```
 
-See [tests/README.md](tests/README.md) (Thai) for details on the 33 Thai test cases and semantic verification criteria.
+See [tests/README.md](tests/README.md) (Thai) for details on the 33 Thai test cases and semantic verification criteria. The benchmark that compares two skill versions, with the measured 1.3.0 results and their limits, is in [tests/eval/README.md](tests/eval/README.md).
 
 ## Scope and Limitations
 

@@ -92,6 +92,40 @@ Pass multiple run directories after `--base` and `--cand` to pool repeated runs.
 
 A guard fails when `cand_avg - base_avg > --guard-slack`. Whenever any guard gets worse (`cand_avg > base_avg`), `compare` prints the affected item IDs. Open `<run-dir>/score.json` and inspect `findings` and `per_item[<id>]` to see the exact defect, fact, keep, or forbid keys behind each count.
 
+## Measured Results for 1.3.0
+
+Baseline `v1.2.0` against the 1.3.0 skill text on the `gate` split: 61 items and 340 seeded defects per run. Subjects were fresh subagent sessions of Claude Haiku 5.5 and Claude Sonnet 5.6 that had never read `items.json`.
+
+| Condition | Model | Runs per side | Residual in 1.2.0 | Residual in 1.3.0 | Reduction | 90% interval | `compare` |
+|---|---|---|---|---|---|---|---|
+| `core` | Haiku | 2 | 70/680 | 33/680 | 52.9% | 36.5% to 67.2% | PASS at `--target 0.40` |
+| `core` | Sonnet | 1 | 16/340 | 4/340 | 75.0% | 38.9% to 95.7% | PASS at `--target 0.40` |
+| `full` | Sonnet | 1 | 9/340 | 2/340 | 77.8% | 37.5% to 100.0% | PASS as a "not worse" check |
+
+Guards as averages per run, 1.2.0 then 1.3.0:
+
+| Guard | `core` Haiku | `core` Sonnet | `full` Sonnet |
+|---|---|---|---|
+| `unresolved` | 9.0, 7.5 | 1, 2 | 2, 1 |
+| `facts_missing` | 0, 0 | 0, 0 | 0, 0 |
+| `keep_missing` | 24.5, 14.0 | 11, 2 | 1, 1 |
+| `overedit` | 7, 5 | 4, 1 | 1, 0 |
+| `length_flags` | 1.0, 0.5 | 1, 0 | 0, 0 |
+| `write_terms_missing` | 2.0, 0.5 | 0, 0 | 0, 0 |
+
+`forbid_hits` and `write_structures` were 0 in every run.
+
+Limits of this measurement:
+
+- **Not a held-out result.** The `gate` split guided four rounds of changes to the skill text. Feedback was limited to defect patterns, and no gate input or answer-key token was added to the skill as a new example, but the split is no longer unseen data.
+- **Answer keys were corrected after runs.** Four commits (`75f793e`, `148de27`, `bcde7e8`, `a2060b6`) relaxed keys that rejected a correct answer, each for both sides. The reduction figures are the same under every version of the keys. Two guard outcomes are not. Without the `bcde7e8` change the `core` Sonnet comparison fails `unresolved` (3 against 1), because the key accepted `abstract syntax tree (AST)` but not `abstract syntax tree`. Without both count-key changes (`148de27` and `a2060b6`) the `core` Haiku comparison fails `facts_missing` (1.5 against 0), because each key required the source's classifier after the number and rejected the same count attached to the noun (`7 สถานี` for `สถานี 7 จุด`).
+- **Run-to-run spread is large.** On their own the two Haiku seeds give 35.5% (31 to 20) and 66.7% (39 to 13). Only the pooled figure clears 40%.
+- **Low headroom on Sonnet.** v1.2.0 leaves 16 and 9 defects, so both Sonnet intervals are wide and each rests on one run per side. The `core` Sonnet `unresolved` guard sits at its limit.
+- **Models covered.** Only Haiku and Sonnet were measured, not larger models or models from other vendors.
+- **Known gaps in 1.3.0.** With `SKILL.md` alone both models can leave wrong spoken-number forms that `registers-and-voice.md` covers. Haiku still leaves or mis-replaces part of the term calques (14 of 230 left over two runs, against 21 for v1.2.0). Sonnet handled one calque of `middleware` worse than under v1.2.0: a wrong term in `core`, left unchanged in `full`.
+
+Run folders are not stored in the repository.
+
 ## Adding an Item
 
 1. Add the entry to `tests/eval/items.json` with a unique ID (`E###` for edit, `W###` for write) and `split` set to `"dev"` or `"gate"`.

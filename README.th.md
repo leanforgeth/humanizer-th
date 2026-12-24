@@ -147,7 +147,7 @@ python3 skills/humanizer-th/scripts/check_structure.py --check-tokens source.md 
 python3 skills/humanizer-th/scripts/scan_thai_slop.py article.md
 ```
 
-ดูรายละเอียดชุดเคสภาษาไทย 33 กรณีและเกณฑ์ตรวจความหมายที่ [tests/README.md](tests/README.md)
+ดูรายละเอียดชุดเคสภาษาไทย 33 กรณีและเกณฑ์ตรวจความหมายที่ [tests/README.md](tests/README.md) ส่วนชุดวัดผลเทียบสกิลสองเวอร์ชัน ผลวัดของ v1.3.0 และข้อจำกัดของผลวัดอยู่ที่ [tests/eval/README.md](tests/eval/README.md) (ภาษาอังกฤษ)
 
 ## ขอบเขตและข้อจำกัด
 

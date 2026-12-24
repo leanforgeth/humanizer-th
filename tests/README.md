@@ -50,4 +50,4 @@ python3 tests/eval/bench.py prepare --condition core --skill-dir skills/humanize
 python3 tests/eval/bench.py compare --base /tmp/eval/base --cand /tmp/eval/cand --target 0.40
 ```
 
-ขั้นตอนเต็ม เกณฑ์ผ่าน และวิธีเพิ่มข้อทดสอบอยู่ใน [eval/README.md](eval/README.md) โมเดลหรือ session ที่เคยอ่าน `tests/eval/items.json` ใช้เป็นผู้ถูกทดสอบไม่ได้
+ขั้นตอนเต็ม เกณฑ์ผ่าน ผลวัด v1.2.0 เทียบ v1.3.0 และวิธีเพิ่มข้อทดสอบอยู่ใน [eval/README.md](eval/README.md) โมเดลหรือ session ที่เคยอ่าน `tests/eval/items.json` ใช้เป็นผู้ถูกทดสอบไม่ได้
